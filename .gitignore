@@ -1,0 +1,8 @@
+.build/
+build/
+selftest-out/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.DS_Store

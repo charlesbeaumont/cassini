@@ -1,0 +1,40 @@
+// What renders a look. Two implementations:
+//   CameraEngine    — the real X100VI over USB (USB RAW CONV./BACKUP RESTORE): reads C1–C7, renders on the camera.
+//   SimulatedEngine — no camera: made-up C1–C7 and a Core Image approximation, so the UI can be built and tried.
+//
+// The session never calls an engine concurrently (see JobQueue): the camera wedges when commands overlap.
+import FujiKit
+import Foundation
+
+protocol DevelopEngine: AnyObject, Sendable {
+    /// "camera" or "simulated"; stored with every decision.
+    var kind: String { get }
+    /// Connect and read the camera's C1–C7.
+    func connect() async throws -> [Look]
+    /// Render `photo` with `settings`. `full` = the full-size file to keep; otherwise a fast preview.
+    /// An empty `settings` (`RenderSettings.unchanged`) renders the shot as the camera recorded it.
+    func render(_ photo: Photo, settings: RenderSettings, full: Bool) async throws -> Data
+    func disconnect() async
+}
+
+enum EngineError: LocalizedError {
+    case noRAF(String)
+    case unreadable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noRAF(let n): "\(n) has no RAF file, so it can't be re-rendered. You can still keep the camera JPEG."
+        case .unreadable(let n): "Couldn't read the image for \(n)."
+        }
+    }
+}
+
+/// Human text for any error, with the camera's wedge hint kept.
+func describe(_ error: any Error) -> String {
+    if let e = error as? RawConvError { return e.description }
+    if let e = error as? CameraError { return e.reason }
+    if let e = error as? LocalizedError, let d = e.errorDescription { return d }
+    return "\(error)"
+}
+
+func isWedge(_ error: any Error) -> Bool { (error as? RawConvError)?.isWedge ?? false }

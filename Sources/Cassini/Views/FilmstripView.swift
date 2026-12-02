@@ -1,0 +1,87 @@
+import AppKit
+import ImageIO
+import Observation
+import SwiftUI
+
+struct FilmstripView: View {
+    @Environment(DevelopSession.self) private var session
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(session.visiblePhotos) { p in
+                        FilmstripCell(photo: p, selected: p.id == session.currentID, status: session.status(of: p),
+                                      decision: session.decisionLabel(p))
+                            .id(p.id)
+                            .onTapGesture { session.select(p.id) }
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 10)
+            }
+            .onChange(of: session.currentID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+        .overlay(alignment: .top) { Divider().padding(.horizontal, 28) }
+    }
+}
+
+struct FilmstripCell: View {
+    let photo: Photo
+    let selected: Bool
+    let status: ReviewStatus
+    let decision: String?
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Group {
+                if let thumb = Thumbnails.shared.images[photo.id] {
+                    Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color.secondary.opacity(0.12)
+                }
+            }
+            .frame(width: 96, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .saturation(status == .rejected ? 0 : 1)
+            .opacity(status == .rejected ? 0.45 : 1)
+            .padding(3)
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
+            HStack(spacing: 4) {
+                if status != .pending {
+                    Image(systemName: status == .rejected ? "xmark" : "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(StatusStyle.color(status))
+                }
+                Text(decision ?? photo.stem)
+                    .font(.caption2)
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+        }
+        .task(id: photo.id) { await Thumbnails.shared.load(photo) }
+    }
+}
+
+@MainActor
+@Observable
+final class Thumbnails {
+    static let shared = Thumbnails()
+    private(set) var images: [String: NSImage] = [:]
+
+    func load(_ p: Photo) async {
+        if images[p.id] != nil { return }
+        guard let src = p.jpeg ?? p.raf else { return }
+        let cg = await Task.detached(priority: .utility) { () -> CGImage? in
+            guard let s = CGImageSourceCreateWithURL(src as CFURL, nil) else { return nil }
+            let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 240,
+                                         kCGImageSourceCreateThumbnailWithTransform: true]
+            return CGImageSourceCreateThumbnailAtIndex(s, 0, opts as CFDictionary)
+        }.value
+        guard let cg else { return }
+        images[p.id] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}
