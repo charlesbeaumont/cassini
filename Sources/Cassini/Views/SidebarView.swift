@@ -50,7 +50,7 @@ struct SidebarView: View {
 /// Camera connection + the few app-level actions, like the bottom bar of Things' sidebar.
 struct SidebarFooter: View {
     @Environment(DevelopSession.self) private var session
-    @AppStorage("engine") private var engineChoice = EngineChoice.simulator.rawValue
+    @AppStorage("engine") private var engineChoice = EngineChoice.camera.rawValue
 
     var body: some View {
         HStack(spacing: 8) {
@@ -59,12 +59,12 @@ struct SidebarFooter: View {
             Menu {
                 Picker("Render with", selection: Binding(get: { engineChoice }, set: { new in
                     engineChoice = new
-                    session.connect(EngineChoice(rawValue: new) ?? .simulator)
+                    session.connect(EngineChoice(rawValue: new) ?? .camera)
                 })) {
                     ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
                 .pickerStyle(.inline)
-                Button("Reconnect") { session.connect(EngineChoice(rawValue: engineChoice) ?? .simulator) }
+                Button("Reconnect") { session.connect(EngineChoice(rawValue: engineChoice) ?? .camera) }
                 Divider()
                 Button("Import from Camera") { session.startImport() }
                 Button("Open Folder…") { FolderPicker.choose(into: session) }

@@ -4,7 +4,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(DevelopSession.self) private var session
-    @AppStorage("engine") private var engineChoice = EngineChoice.simulator.rawValue
+    @AppStorage("engine") private var engineChoice = EngineChoice.camera.rawValue
 
     var body: some View {
         NavigationSplitView {
@@ -38,7 +38,7 @@ struct RootView: View {
                FileManager.default.fileExists(atPath: saved) {
                 session.open(URL(fileURLWithPath: saved))
             }
-            if session.connection == .disconnected { session.connect(EngineChoice(rawValue: engineChoice) ?? .simulator) }
+            if session.connection == .disconnected { session.connect(EngineChoice(rawValue: engineChoice) ?? .camera) }
         }
     }
 }
@@ -113,7 +113,7 @@ struct WelcomeView: View {
                         .buttonStyle(.link)
                 }
                 Button("Try with demo photos") {
-                    do { session.open(try DemoLibrary.make()) } catch { session.show(describe(error)) }
+                    do { session.open(try DemoLibrary.make()); session.connect(.simulator) } catch { session.show(describe(error)) }
                 }
                 .buttonStyle(.link)
             }

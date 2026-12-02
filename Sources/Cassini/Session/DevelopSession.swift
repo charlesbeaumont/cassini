@@ -195,7 +195,7 @@ final class DevelopSession {
     /// Set by the self-test so it never reads or writes your saved preference.
     var engineOverride: EngineChoice?
     var preferredEngine: EngineChoice {
-        engineOverride ?? EngineChoice(rawValue: UserDefaults.standard.string(forKey: "engine") ?? "") ?? .simulator
+        engineOverride ?? EngineChoice(rawValue: UserDefaults.standard.string(forKey: "engine") ?? "") ?? .camera
     }
 
     /// ⌘I / sidebar: copy new photos off the camera into the library.
