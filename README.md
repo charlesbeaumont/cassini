@@ -27,9 +27,12 @@ The app is ad-hoc signed, not notarised. On another Mac, right-click › Open th
 
 ## How it works
 
-1. **Import** (camera on **CONNECTION MODE › USB CARD READER**): **Import from Camera** (⌘I) copies every new
-   RAF+JPG into `~/Pictures/Cassini/<YYYY-MM-DD>/`. A photo is never copied twice: each day folder's
-   `manifest.json` records every file name (and size) that came in. The card is only read.
+1. **Import** (camera on **CONNECTION MODE › USB CARD READER**): **Import from Camera** (⌘I) asks what to copy into
+   `~/Pictures/Cassini/<YYYY-MM-DD>/` — photos **new since the last import** (the default: taken after the newest
+   photo already imported), photos **taken after** a date and time you pick, or **everything** not imported yet.
+   A file name that is already anywhere in the library (on disk, in a day's `manifest.json`, or already sent to
+   Photos) is never downloaded again, so a photo you edited can't be overwritten or duplicated. The card is only
+   read. Capture times come from the camera's clock: keep its date, time and time zone right.
 2. **Process** (switch the camera to **USB RAW CONV./BACKUP RESTORE**; Cassini notices by itself): pick a day in
    the sidebar and go through its photos. For each one choose a look (As shot or C1–C7), exposure and any fine
    settings — all remembered per photo — then **Keep** (⏎) or **Reject** (X). A kept photo with a look is rendered
@@ -39,6 +42,8 @@ The app is ad-hoc signed, not notarised. On another Mac, right-click › Open th
    photos and replaced camera JPEGs to the Trash. The day gets a check in the sidebar.
 
 Tested on an X100VI with firmware 1.31: import of 23 files at about 27 MB/s.
+
+View › Appearance switches between Dark (the default), Light and Match System.
 
 ## Keys
 

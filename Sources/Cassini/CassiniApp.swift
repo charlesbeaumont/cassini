@@ -5,23 +5,57 @@ import SwiftUI
 struct CassiniApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let session = DevelopSession.shared
+    /// "dark" (default), "light" or "system". View › Appearance.
+    @AppStorage("appearance") private var appearance = Appearance.dark.rawValue
 
     var body: some Scene {
         Window("Cassini", id: "main") {
             RootView()
                 .environment(session)
                 .frame(minWidth: 1100, minHeight: 720)
+                .onAppear { Appearance.apply(appearance) }
+                .onChange(of: appearance) { _, new in Appearance.apply(new) }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Import from Camera") { session.startImport() }.keyboardShortcut("i")
+                Button("Import from Camera…") { session.startImport() }.keyboardShortcut("i")
                 Button("Show Library in Finder") { session.revealLibrary() }.keyboardShortcut("l", modifiers: [.command, .shift])
                 Button("Reload Library") { session.rescan() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
                 Button("Send Day to Photos…") { if let d = session.day { session.sender.ask(d, session: session) } }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
+            CommandGroup(after: .sidebar) {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+                Divider()
+            }
+        }
+    }
+}
+
+enum Appearance: String, CaseIterable, Identifiable {
+    case dark, light, system
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .dark: "Dark"
+        case .light: "Light"
+        case .system: "Match System"
+        }
+    }
+
+    @MainActor
+    static func apply(_ raw: String) {
+        // The self-test can force one (CASSINI_APPEARANCE=light|dark) without touching your setting.
+        let chosen = ProcessInfo.processInfo.environment["CASSINI_APPEARANCE"] ?? raw
+        switch Appearance(rawValue: chosen) ?? .dark {
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .system: NSApp.appearance = nil
         }
     }
 }

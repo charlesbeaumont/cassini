@@ -18,11 +18,6 @@ enum SelfTest {
         let script = (ProcessInfo.processInfo.environment["CASSINI_SCRIPT"]
             ?? "wait shot 3 wait shot right right wait shot space-down shot space-up return wait shot x wait shot wait wait wait shot")
             .split(separator: " ").map(String.init)
-        switch ProcessInfo.processInfo.environment["CASSINI_APPEARANCE"] {
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        default: break
-        }
         Task { @MainActor in
             try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             let env = ProcessInfo.processInfo.environment
@@ -47,6 +42,7 @@ enum SelfTest {
                 case "send-ask": if let d = session.day { session.sender.ask(d, session: session) }
                 case "send-cancel": session.sender.cancel()
                 case "more": session.showMore = true
+                case "import-ask": session.startImport()
                 case "import": print("\(stamp()) import started"); session.startImport()
                 case "await-develop":
                     // Until the camera is back in RAW CONV. mode and the import card has closed (5 minutes max).

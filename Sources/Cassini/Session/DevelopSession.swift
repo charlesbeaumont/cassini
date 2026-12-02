@@ -170,7 +170,7 @@ final class DevelopSession {
     // MARK: Import (USB CARD READER) → process (USB RAW CONV.)
 
     func startImport() {
-        importer.start(into: root ?? AppConfig.libraryRoot, session: self, waitForCamera: preferredEngine == .camera)
+        importer.prepare(root: root ?? AppConfig.libraryRoot, waitForCamera: preferredEngine == .camera)
     }
 
     func releaseCamera() async {

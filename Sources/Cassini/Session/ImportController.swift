@@ -1,6 +1,7 @@
 // Phase 1 of a session: copy new photos off the camera over USB (CONNECTION MODE › USB CARD READER), then wait for
-// the camera to come back in USB RAW CONV. mode and develop. The card is only read (FujiKit wraps imports in
-// ReadOnlyPTP), and the import record (manifest.json per day) means a photo is never copied twice.
+// the camera to come back in USB RAW CONV. mode and process. You choose the scope first (since the last import, since a
+// moment you pick, or everything new). The card is only read (FujiKit wraps imports in ReadOnlyPTP), and a file name
+// already in the library is never downloaded again (ImportGuard), so nothing you've edited is ever overwritten.
 import FujiKit
 import Foundation
 import Observation
@@ -10,6 +11,8 @@ import Observation
 final class ImportController {
     enum Phase: Equatable {
         case idle
+        /// Asking what to import: since the last import, since a chosen moment, or everything new.
+        case choosing
         case connecting
         case listing
         case downloading(index: Int, of: Int, name: String, fraction: Double)
@@ -19,8 +22,16 @@ final class ImportController {
         case failed(String)
     }
 
+    enum Scope: Hashable { case sinceLast, since, everything }
+
     private(set) var phase: Phase = .idle
     private var task: Task<Void, Never>?
+    /// What the library already holds (refreshed each time the import card opens).
+    private(set) var index = LibraryIndex()
+    var scope: Scope = .sinceLast
+    /// The moment picked for `.since`.
+    var customDate = Date()
+    private var pending: (root: URL, waitForCamera: Bool)?
     var isBusy: Bool {
         switch phase {
         case .connecting, .listing, .downloading: true
@@ -29,8 +40,34 @@ final class ImportController {
     }
     var isVisible: Bool { phase != .idle }
 
-    func start(into root: URL, session: DevelopSession, waitForCamera: Bool) {
+    /// Step 1: show the choices, defaulting to "since the last import" when there was one.
+    func prepare(root: URL, waitForCamera: Bool) {
         guard !isBusy else { return }
+        index = LibraryIndex.scan(root)
+        scope = index.newestCapture == nil ? .everything : .sinceLast
+        customDate = index.newestCapture?.date ?? Calendar.current.startOfDay(for: Date())
+        pending = (root, waitForCamera)
+        phase = .choosing
+    }
+
+    /// The cutoff for the chosen scope: only photos taken after it are imported.
+    var cutoff: CaptureTime? {
+        switch scope {
+        case .sinceLast: index.newestCapture
+        case .since: CaptureTime(date: customDate)
+        case .everything: nil
+        }
+    }
+
+    /// Step 2: import with the chosen scope.
+    func confirm(session: DevelopSession) {
+        guard let p = pending else { return }
+        start(into: p.root, session: session, waitForCamera: p.waitForCamera, after: cutoff)
+    }
+
+    func start(into root: URL, session: DevelopSession, waitForCamera: Bool, after: CaptureTime?) {
+        guard !isBusy else { return }
+        let index = LibraryIndex.scan(root)
         phase = .connecting
         task = Task { @MainActor in
             // The develop connection holds the camera; let go so the card-reader session can open.
@@ -41,8 +78,10 @@ final class ImportController {
                 try await transport.open(timeout: .seconds(20))
                 phase = .listing
                 // Raw PTP over the shared connection (fuji import-usb --ptp): read-only by construction (ReadOnlyPTP).
-                let card = PTPCardSource(transport: transport, layout: .standard, route: .usb)
-                let options = ImportOptions(since: nil, thumbnails: false, includeRAW: true, includeMovies: false, includeUndated: true)
+                // Wrapped so files the library already knows, or photos from before the cutoff, are never even offered.
+                let card = GuardedSource(PTPCardSource(transport: transport, layout: .standard, route: .usb), index: index, after: after)
+                let options = ImportOptions(since: after?.dayKey, thumbnails: false, includeRAW: true, includeMovies: false,
+                                            includeUndated: true)
                 let summary: ImportSummary
                 do {
                     summary = try await PhotoImporter.run(source: card, library: library, options: options) { [weak self] event in
@@ -54,12 +93,18 @@ final class ImportController {
                 }
                 await card.close()
                 await transport.close()
-                if summary.plan.listed == 0 {
+                if summary.plan.listed == 0 && card.hiddenKnown == 0 && card.hiddenOlder == 0 {
                     phase = .failed("The camera shows no photos. It's probably in USB RAW CONV. mode: switch CONNECTION MODE to USB CARD READER and try again.")
                     session.reconnectAfterImport(selecting: nil)
                     return
                 }
                 var text = summary.saved.isEmpty ? "Nothing new on the card." : "\(summary.saved.count) file\(summary.saved.count == 1 ? "" : "s") imported."
+                if card.hiddenKnown > 0 { text += " \(card.hiddenKnown) already in your library, left alone." }
+                if summary.saved.isEmpty {
+                    phase = .finished(text)
+                    session.reconnectAfterImport(selecting: nil)
+                    return
+                }
                 if !summary.failures.isEmpty { text += " \(summary.failures.count) failed: \(summary.failures.map(\.name).joined(separator: ", "))." }
                 if summary.interrupted { text += " The camera went away before the end; import again to finish." }
                 session.open(root)
@@ -99,6 +144,7 @@ final class ImportController {
     func dismiss() {
         if case .waitingForDevelopMode = phase { task?.cancel() }
         if !isBusy { phase = .idle }
+        pending = nil
     }
 
     private func handle(_ e: ImportEvent) {
