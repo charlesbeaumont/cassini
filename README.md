@@ -1,4 +1,4 @@
-<p align="center"><img src="Resources/AppIcon-1024.png" width="160" alt="Cassini icon: Saturn with its rings in a soft dusk sky"></p>
+<p align="center"><img src="Resources/AppIcon-1024.png" width="160" alt="Cassini icon: an indigo star printed on white washi"></p>
 
 # Cassini
 
@@ -6,6 +6,9 @@ Develop X100VI photos one at a time with the C1–C7 recipes already saved on yo
 processor does the rendering, through [FujiKit](https://github.com/maam00/fujikit).
 
 Named after Giovanni Cassini, who found the gap in Saturn's rings.
+
+The icon is a star printed in Ai 藍 (indigo, as in aizome cloth) on Shironeri 白練 (silk-white) washi, two
+traditional Japanese colours.
 
 ## Build
 
@@ -17,7 +20,7 @@ make app         # just build the app bundle
 make zip         # build/Cassini-0.1.0.zip to share
 make run         # debug build from the terminal
 make selftest    # demo photos + simulator + scripted key presses, snapshots in ./selftest-out
-make icon        # redraw the icon from Scripts/make-icon.swift
+make icon        # redraw the icon from Scripts/icon-star.swift
 ```
 
 The app is ad-hoc signed, not notarised. On another Mac, right-click › Open the first time.

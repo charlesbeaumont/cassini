@@ -45,8 +45,10 @@ selftest: build
 	rm -rf selftest-out
 	CASSINI_SELFTEST="$(CURDIR)/selftest-out" .build/debug/Cassini
 
+# The icon: an Ai (indigo) star printed on Shironeri washi (Scripts/icon-star.swift, variant 3).
 icon:
-	swift Scripts/make-icon.swift Resources/AppIcon-1024.png
+	swift Scripts/icon-star.swift Resources 3-ai-shironeri
+	mv Resources/3-ai-shironeri.png Resources/AppIcon-1024.png
 	rm -rf Resources/AppIcon.iconset
 	mkdir -p Resources/AppIcon.iconset
 	for s in 16 32 128 256 512; do \
