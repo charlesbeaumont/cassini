@@ -1,14 +1,55 @@
 import SwiftUI
 
+/// The day as the page title (like a Things list), its progress, and the one action at the end: Send to Photos.
+struct DayHeader: View {
+    @Environment(DevelopSession.self) private var session
+
+    var body: some View {
+        if let day = session.day {
+            let t = session.tally(day)
+            let sent = session.isSent(day)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(DayFormat.longTitle(day)).font(.system(size: 24, weight: .bold))
+                    Text(summary(t, sent: sent)).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !sent {
+                    Button { session.sender.ask(day, session: session) } label: {
+                        Label(t.kept > 0 ? "Send \(t.kept) to Photos" : "Send to Photos", systemImage: "photo.on.rectangle.angled")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .disabled(t.pending > 0 || (t.kept == 0 && t.rejected == 0))
+                    .help(t.pending > 0 ? "Decide the remaining \(t.pending) first (⏎ keep, X reject)" : "Add the kept photos to Photos as RAW+JPEG")
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 40)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private func summary(_ t: DevelopSession.Tally, sent: Bool) -> String {
+        if sent { return "\(t.sent) photo\(t.sent == 1 ? "" : "s") in Photos" }
+        var parts: [String] = []
+        if t.pending > 0 { parts.append("\(t.pending) to decide") }
+        if t.kept > 0 { parts.append("\(t.kept) kept") }
+        if t.rejected > 0 { parts.append("\(t.rejected) rejected") }
+        if t.sent > 0 { parts.append("\(t.sent) in Photos") }
+        if t.pending == 0 && t.kept + t.rejected > 0 { parts.append("ready to send") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct PreviewPane: View {
     @Environment(DevelopSession.self) private var session
 
     var body: some View {
         let p = session.current
         let showJPEG = session.comparing && session.previewIsRender
-        VStack(alignment: .leading, spacing: 0) {
-            if let p { TitleRow(photo: p, showJPEG: showJPEG) }
-            if let banner = session.banner { BannerRow(text: banner) }
+        VStack(spacing: 10) {
             ZStack {
                 if let p, let img = showJPEG ? DevelopSession.loadJPEG(p) : session.preview {
                     Image(nsImage: img)
@@ -17,6 +58,7 @@ struct PreviewPane: View {
                         .aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                        .opacity(session.status(of: p) == .rejected ? 0.45 : 1)
                         .overlay(alignment: .topTrailing) {
                             if session.isRendering && !showJPEG {
                                 ProgressView()
@@ -28,99 +70,83 @@ struct PreviewPane: View {
                             }
                         }
                 } else if p == nil {
-                    EmptyState(icon: "photo.on.rectangle", text: session.photos.isEmpty ? "No RAF or JPG files in this folder" : "No photos in this list")
+                    EmptyState(icon: "photo.on.rectangle", text: "No photos on this day")
                 }
-                if session.showSummary { SummaryCard() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 28)
-            .padding(.bottom, 12)
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    if let err = session.previewError {
-                        Text(err).font(.callout).foregroundStyle(.red)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-                    if let t = session.toast {
-                        Label(t.text, systemImage: t.icon)
-                            .font(.callout)
-                            .labelStyle(TintedIconLabel(tint: ToastStyle.color(t.tint)))
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(.regularMaterial, in: Capsule())
-                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .padding(.bottom, 24)
-            }
-            .animation(.easeOut(duration: 0.2), value: session.toast)
+            if let p { Caption(photo: p, showJPEG: showJPEG) }
         }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if let banner = session.banner { BannerRow(text: banner) }
+                if let err = session.previewError {
+                    Text(err).font(.callout).foregroundStyle(.red)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                if let t = session.toast {
+                    Label(t.text, systemImage: t.icon)
+                        .font(.callout)
+                        .labelStyle(TintedIconLabel(tint: ToastStyle.color(t.tint)))
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(.regularMaterial, in: Capsule())
+                        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.bottom, 56)
+        }
+        .animation(.easeOut(duration: 0.2), value: session.toast)
     }
 }
 
-/// Things' list header: a round checkbox, a big title, the details in grey.
-struct TitleRow: View {
+/// One quiet line under the photo: name · look · exposure · decision.
+struct Caption: View {
     @Environment(DevelopSession.self) private var session
     let photo: Photo
     let showJPEG: Bool
 
     var body: some View {
-        let entry = session.entry(of: photo)
-        HStack(alignment: .top, spacing: 12) {
-            StatusCheckbox(status: entry?.status ?? .pending) {
-                if (entry?.status ?? .pending) == .pending { session.approve() } else { session.undoDecision() }
-            }
-            .padding(.top, 5)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(photo.stem).font(.system(size: 24, weight: .bold))
-                Text(subtitle(entry)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
+        let status = session.status(of: photo)
+        HStack(spacing: 8) {
+            StatusMark(status: status, size: 13)
+            Text(photo.stem).fontWeight(.semibold)
+            Text(detail(status)).foregroundStyle(.secondary).lineLimit(1)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 40)
-        .padding(.bottom, 16)
+        .font(.callout)
     }
 
-    private func subtitle(_ e: ReviewEntry?) -> String {
-        if showJPEG { return "Camera JPEG — release Space to see the look" }
-        var parts: [String] = []
+    private func detail(_ status: ReviewStatus) -> String {
+        if showJPEG { return "camera JPEG — release Space to see the look" }
         let look = session.currentLook
         let ev = session.draft.adjustments.exposure
-        parts.append(look.slot == 0 ? (ev == 0 ? "As shot" : "As shot, re-rendered") : "\(look.label) \(look.name)")
+        var parts = [look.slot == 0 ? "As shot" : "\(look.label) \(look.name)"]
         if ev != 0 { parts.append(EV.label(ev)) }
-        if let e, e.status != .pending {
-            parts.append(StatusStyle.title(e))
-            if let err = e.error { parts.append(err) }
+        if session.draft.adjustments.hasOverrides { parts.append("edited") }
+        switch status {
+        case .pending: break
+        case .kept: parts.append(session.entry(of: photo)?.error.map { "kept · render failed: \($0)" } ?? "kept")
+        case .rejected: parts.append("rejected")
+        case .sent: parts.append("in Photos")
         }
-        parts.append([photo.jpeg != nil ? "JPG" : nil, photo.raf != nil ? "RAF" : nil].compactMap { $0 }.joined(separator: "+"))
+        if photo.raf == nil { parts.append("JPEG only") }
         return parts.joined(separator: "  ·  ")
     }
 }
 
-/// The circle from Things: empty while to do, filled when decided. Click to approve / undo.
-struct StatusCheckbox: View {
+/// The tiny decision mark used in the caption and the filmstrip.
+struct StatusMark: View {
     let status: ReviewStatus
-    let action: () -> Void
+    var size: CGFloat = 12
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(status == .pending ? Color.secondary.opacity(0.6) : StatusStyle.color(status))
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.plain)
-        .help(status == .pending ? "Approve (⏎)" : "Undo (U)")
-    }
-
-    private var icon: String {
         switch status {
-        case .pending: "circle"
-        case .approved: "checkmark.circle.fill"
-        case .keptJPEG: "checkmark.circle"
-        case .rejected: "xmark.circle.fill"
+        case .pending: Image(systemName: "circle").font(.system(size: size)).foregroundStyle(.tertiary)
+        case .kept: Image(systemName: "checkmark.circle.fill").font(.system(size: size)).foregroundStyle(.green)
+        case .rejected: Image(systemName: "xmark.circle.fill").font(.system(size: size)).foregroundStyle(.red)
+        case .sent: Image(systemName: "photo.circle.fill").font(.system(size: size)).foregroundStyle(.blue)
         }
     }
 }
@@ -133,13 +159,10 @@ struct BannerRow: View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(text).font(.callout).lineLimit(2)
-            Spacer()
             Button { session.dismissBanner() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 28)
-        .padding(.bottom, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -162,61 +185,70 @@ struct TintedIconLabel: LabelStyle {
     }
 }
 
-enum StatusStyle {
-    static func color(_ s: ReviewStatus) -> Color {
-        switch s {
-        case .pending: .secondary
-        case .approved: .green
-        case .keptJPEG: .teal
-        case .rejected: .secondary
-        }
-    }
-
-    static func title(_ e: ReviewEntry) -> String {
-        switch e.status {
-        case .pending: "To do"
-        case .approved: e.output == nil && e.error == nil ? "Approved, rendering…" : "Approved"
-        case .keptJPEG: "Kept camera JPEG"
-        case .rejected: "Rejected"
-        }
-    }
-}
-
 enum ToastStyle {
     static func color(_ t: Toast.Tint) -> Color {
         switch t {
-        case .approved: .green
-        case .kept: .teal
-        case .rejected: .secondary
+        case .kept: .green
+        case .rejected: .red
+        case .sent: .blue
         }
     }
 }
 
-/// Shown when every photo in the folder has a decision. Calm, like Things' empty lists.
-struct SummaryCard: View {
+/// Send to Photos: confirm, progress, result. Over the photo, like Things' quiet cards.
+struct SendCard: View {
     @Environment(DevelopSession.self) private var session
 
     var body: some View {
-        let t = session.tally
+        let s = session.sender
         VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
-            Text("All done").font(.title2.weight(.semibold))
-            Text("\(t.approved) approved · \(t.kept) kept as JPEG · \(t.rejected) rejected"
-                 + (session.fullPending > 0 ? "\nFinishing \(session.fullPending) render\(session.fullPending == 1 ? "" : "s")…" : ""))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Button("Show Developed Photos") { session.revealDeveloped() }
-                    .buttonStyle(.borderedProminent)
-                Button("Keep Reviewing") { session.showSummary = false }
-                    .buttonStyle(.bordered)
+            switch s.phase {
+            case .idle:
+                EmptyView()
+            case .confirming(let day, let keep, let reject):
+                Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(.blue)
+                Text("Send \(DayFormat.title(day)) to Photos?").font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 6) {
+                    if keep > 0 { line("checkmark.circle.fill", .green, keep == 1 ? "1 kept photo goes to Photos as RAW+JPEG, with its look" : "\(keep) kept photos go to Photos as RAW+JPEG, each with its look") }
+                    if reject > 0 { line("trash", .red, reject == 1 ? "1 rejected photo moves to the Trash" : "\(reject) rejected photos move to the Trash") }
+                    line("folder", .secondary, "The day's folder keeps just the RAF and the final JPEG")
+                }
+                .font(.callout)
+                HStack {
+                    Button("Cancel") { s.cancel() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+                    Button("Send to Photos") { s.send(day, session: session) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }
+            case .rendering(let left):
+                ProgressView().controlSize(.regular)
+                Text("Finishing \(left) render\(left == 1 ? "" : "s") on the camera…").font(.title3.weight(.semibold))
+            case .sending(let i, let n):
+                Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(.blue)
+                Text("Adding \(i) of \(n) to Photos").font(.title3.weight(.semibold))
+                ProgressView(value: Double(i - 1), total: Double(max(n, 1))).frame(width: 240)
+            case .finished(let text):
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(.green)
+                Text("Sent").font(.title3.weight(.semibold))
+                Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Done") { s.cancel() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            case .failed(let text):
+                Image(systemName: "exclamationmark.circle.fill").font(.system(size: 40)).foregroundStyle(.orange)
+                Text("Couldn't send").font(.title3.weight(.semibold))
+                Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Close") { s.cancel() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
             }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.top, 4)
         }
-        .padding(.horizontal, 36).padding(.vertical, 28)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .frame(width: 400)
+        .padding(.horizontal, 28).padding(.vertical, 26)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.2), radius: 24, y: 8)
+    }
+
+    private func line(_ icon: String, _ tint: Color, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(tint).frame(width: 18)
+            Text(text).foregroundStyle(.secondary)
+        }
     }
 }

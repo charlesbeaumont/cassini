@@ -16,8 +16,11 @@ struct CassiniApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Import from Camera") { session.startImport() }.keyboardShortcut("i")
-                Button("Open Folder…") { FolderPicker.choose(into: session) }.keyboardShortcut("o")
-                Button("Rescan Folder") { session.rescan() }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Show Library in Finder") { session.revealLibrary() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Reload Library") { session.rescan() }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Divider()
+                Button("Send Day to Photos…") { if let d = session.day { session.sender.ask(d, session: session) } }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
     }
@@ -31,17 +34,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
-@MainActor
-enum FolderPicker {
-    static func choose(into session: DevelopSession) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Develop"
-        panel.message = "Choose a folder of RAF + JPG files (or the import root with day folders)."
-        if panel.runModal() == .OK, let url = panel.url { session.open(url) }
-    }
 }

@@ -43,7 +43,7 @@ run: build
 
 selftest: build
 	rm -rf selftest-out
-	CASSINI_SELFTEST="$(CURDIR)/selftest-out" .build/debug/Cassini
+	CASSINI_SELFTEST="$(CURDIR)/selftest-out" .build/debug/Cassini   # demo photos + simulator
 
 # The icon: an Ai (indigo) star printed on Shironeri washi (Scripts/icon-star.swift, variant 3).
 icon:

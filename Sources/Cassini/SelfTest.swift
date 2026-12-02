@@ -16,7 +16,7 @@ enum SelfTest {
         guard let out = outDir else { return }
         setvbuf(stdout, nil, _IOLBF, 0)  // line-buffered, so a log file shows progress live
         let script = (ProcessInfo.processInfo.environment["CASSINI_SCRIPT"]
-            ?? "wait shot 3 wait shot right right wait shot space-down shot space-up return wait shot a x wait shot wait wait wait shot")
+            ?? "wait shot 3 wait shot right right wait shot space-down shot space-up return wait shot x wait shot wait wait wait shot")
             .split(separator: " ").map(String.init)
         switch ProcessInfo.processInfo.environment["CASSINI_APPEARANCE"] {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -44,13 +44,16 @@ enum SelfTest {
             for step in script {
                 switch step {
                 case "wait": try? await Task.sleep(for: .seconds(1))
+                case "send-ask": if let d = session.day { session.sender.ask(d, session: session) }
+                case "send-cancel": session.sender.cancel()
+                case "more": session.showMore = true
                 case "import": print("\(stamp()) import started"); session.startImport()
                 case "await-develop":
                     // Until the camera is back in RAW CONV. mode and the import card has closed (5 minutes max).
                     for _ in 0..<600 where session.importer.phase != .idle {
                         try? await Task.sleep(for: .milliseconds(500))
                     }
-                    print("\(stamp()) develop: \(session.connection) looks=\(session.looks.count) filter=\(session.filter) photo=\(session.currentID ?? "-")")
+                    print("\(stamp()) develop: \(session.connection) looks=\(session.looks.count) day=\(session.day ?? "-") photo=\(session.currentID ?? "-")")
                 case "await-import":
                     // Until the import is done (or waiting for RAW CONV.), at most 10 minutes.
                     for _ in 0..<1200 {
@@ -74,7 +77,7 @@ enum SelfTest {
                     n += 1
                     snapshot(out.appendingPathComponent(String(format: "%02d.png", n)))
                     print("shot \(n): import=\(session.importer.phase) conn=\(session.connection) photo=\(session.currentID ?? "-") look=\(session.currentLook.label) ev=\(session.draft.adjustments.exposure) "
-                          + "rendering=\(session.isRendering) render=\(session.previewIsRender) pending=\(session.pendingCount) queue=\(session.fullPending) "
+                          + "rendering=\(session.isRendering) render=\(session.previewIsRender) pending=\(session.day.map { session.tally($0).pending } ?? -1) status=\(session.current.map { session.status(of: $0).rawValue } ?? "-") queue=\(session.fullPending) "
                           + "comparing=\(session.comparing) banner=\(session.banner ?? "-") error=\(session.previewError ?? "-")")
                 default:
                     press(step)

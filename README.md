@@ -25,21 +25,20 @@ make icon        # redraw the icon from Scripts/icon-star.swift
 
 The app is ad-hoc signed, not notarised. On another Mac, right-click › Open the first time.
 
-## Use
+## How it works
 
-On first launch, pick a folder of `.RAF` + `.JPG` files, or **Try with demo photos**. The ⋯ menu at the bottom of the sidebar
-switches between **Camera (USB)** and **Simulator**. The simulator's looks are rough Core Image stand-ins and are not Fuji colour; it
-exists so you can try the workflow without the camera.
+1. **Import** (camera on **CONNECTION MODE › USB CARD READER**): **Import from Camera** (⌘I) copies every new
+   RAF+JPG into `~/Pictures/Cassini/<YYYY-MM-DD>/`. A photo is never copied twice: each day folder's
+   `manifest.json` records every file name (and size) that came in. The card is only read.
+2. **Process** (switch the camera to **USB RAW CONV./BACKUP RESTORE**; Cassini notices by itself): pick a day in
+   the sidebar and go through its photos. For each one choose a look (As shot or C1–C7), exposure and any fine
+   settings — all remembered per photo — then **Keep** (⏎) or **Reject** (X). A kept photo with a look is rendered
+   full size on the camera in the background.
+3. **Send to Photos**: when every photo of the day is decided, **Send to Photos** adds each kept photo to Photos as
+   one RAW+JPEG item — your final JPEG, named exactly like its RAF, with the RAF alongside — then moves rejected
+   photos and replaced camera JPEGs to the Trash. The day gets a check in the sidebar.
 
-## Import
-
-With the camera in **CONNECTION MODE › USB CARD READER**, choose **Import from Camera** (⌘I). Cassini:
-1. copies every new RAF+JPG into `~/Pictures/Dial In/<day>/` (or the open library). Nothing is copied twice, and
-   the card is never changed;
-2. asks you to switch the camera to **USB RAW CONV./BACKUP RESTORE**, notices when you have, reads C1–C7, and
-   opens **To Do** on the first new RAW photo.
-
-Tested on an X100VI with firmware 1.31: 23 files, about 27 MB/s.
+Tested on an X100VI with firmware 1.31: import of 23 files at about 27 MB/s.
 
 ## Keys
 
@@ -48,29 +47,35 @@ Tested on an X100VI with firmware 1.31: 23 files, about 27 MB/s.
 | `0`–`7` | Look: as shot, or C1–C7 from the camera |
 | `←` `→` | Exposure −/+ ⅓ EV (−2…+3) |
 | hold `Space` | Compare with the camera JPEG |
-| `⏎` | Approve: renders full-size in the background, then moves to the next photo |
-| `A` | Keep the camera JPEG as is |
-| `X` | Reject (nothing is deleted) |
+| `⏎` | Keep |
+| `X` | Reject (moved to the Trash only when the day is sent) |
 | `U` | Undo the decision |
-| `R` | Reset exposure and overrides |
+| `R` | Reset exposure and fine settings to the look |
 | `↑` `↓` | Previous / next photo |
-
-The last look you picked carries over to the next photo; exposure resets.
 
 ## Files
 
 ```
-<folder>/review.json                    every decision: look, recipe snapshot, exposure, output, engine
-<folder>/developed/DSCF2041__C3+0.7.jpg approved renders
-<folder>/developed/DSCF2042.JPG         kept camera JPEGs (copied)
+~/Pictures/Cassini/2026-12-02/DSCF2041.RAF      as imported
+~/Pictures/Cassini/2026-12-02/DSCF2041.JPG      the camera JPEG; after sending, your final JPEG
+~/Pictures/Cassini/2026-12-02/developed/        final renders waiting to be sent (same names as the RAFs)
+~/Pictures/Cassini/2026-12-02/manifest.json     what was imported (file names and sizes)
+~/Pictures/Cassini/2026-12-02/review.json       per photo: look, settings, decision, sent to Photos
 ```
 
-Originals are never modified. `developed/` is your finished set; drag it into Photos.
+## Developer switches
+
+The UI only ever talks to the camera. For working on the app without one:
+
+```sh
+CASSINI_SIMULATOR=1 .build/debug/Cassini        # Core Image stand-ins instead of the camera (not Fuji colour)
+CASSINI_DEMO=1 .build/debug/Cassini             # generated demo photos + the simulator
+CASSINI_FOLDER=/tmp/lib .build/debug/Cassini    # a different library folder
+```
 
 ## Camera mode
 
-Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE**, connect a USB-C data cable,
-and choose **Camera (USB)**.
+Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE** and connect a USB-C data cable.
 
 Tested on an X100VI with firmware 1.31 (2 Dec 2026), 83 MB RAF:
 
@@ -78,7 +83,7 @@ Tested on an X100VI with firmware 1.31 (2 Dec 2026), 83 MB RAF:
 |---|---|---|
 | Send the RAF to the camera (once per photo) | 2.1 s | |
 | Preview of a look or exposure | 1.5 s | 3888×2592 |
-| Approved render | 2.0 s | 7728×5152 (full size) |
+| Final render of a kept photo | 2.0 s | 7728×5152 (full size) |
 
 If a render hangs, the app tells you to switch the camera off and on. Your decisions are already saved.
 
@@ -86,4 +91,4 @@ Shoot **FINE+RAW**: a JPEG-only photo can only be kept or rejected.
 
 ## Not built yet
 
-Adding to Apple Photos, editing recipes on the camera.
+Editing recipes on the camera.

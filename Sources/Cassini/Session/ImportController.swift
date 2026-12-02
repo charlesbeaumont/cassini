@@ -29,12 +29,6 @@ final class ImportController {
     }
     var isVisible: Bool { phase != .idle }
 
-    /// Where imports land: the open library root, or the parent of an open day folder, else ~/Pictures/Dial In.
-    static func libraryRoot(for opened: URL?) -> URL {
-        guard let opened else { return ImportLibrary.defaultRoot }
-        return DayFormat.isDay(opened.lastPathComponent) ? opened.deletingLastPathComponent() : opened
-    }
-
     func start(into root: URL, session: DevelopSession, waitForCamera: Bool) {
         guard !isBusy else { return }
         phase = .connecting
@@ -119,8 +113,4 @@ final class ImportController {
             break
         }
     }
-}
-
-extension DayFormat {
-    static func isDay(_ s: String) -> Bool { s.count == 10 && title(s) != s }
 }

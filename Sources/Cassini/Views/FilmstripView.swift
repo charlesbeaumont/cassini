@@ -3,6 +3,7 @@ import ImageIO
 import Observation
 import SwiftUI
 
+/// The day's photos in one strip. Each thumbnail carries a tiny mark: kept ✓, rejected ✕, in Photos, or nothing yet.
 struct FilmstripView: View {
     @Environment(DevelopSession.self) private var session
 
@@ -10,9 +11,9 @@ struct FilmstripView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
-                    ForEach(session.visiblePhotos) { p in
+                    ForEach(session.dayPhotos) { p in
                         FilmstripCell(photo: p, selected: p.id == session.currentID, status: session.status(of: p),
-                                      decision: session.decisionLabel(p))
+                                      look: session.lookLabel(p))
                             .id(p.id)
                             .onTapGesture { session.select(p.id) }
                     }
@@ -33,7 +34,7 @@ struct FilmstripCell: View {
     let photo: Photo
     let selected: Bool
     let status: ReviewStatus
-    let decision: String?
+    let look: String?
 
     var body: some View {
         VStack(spacing: 5) {
@@ -48,19 +49,22 @@ struct FilmstripCell: View {
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .saturation(status == .rejected ? 0 : 1)
             .opacity(status == .rejected ? 0.45 : 1)
+            .overlay(alignment: .topTrailing) {
+                if status != .pending {
+                    StatusMark(status: status, size: 14)
+                        .background(Circle().fill(.background).padding(1))
+                        .padding(4)
+                }
+            }
             .padding(3)
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
             HStack(spacing: 4) {
-                if status != .pending {
-                    Image(systemName: status == .rejected ? "xmark" : "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(StatusStyle.color(status))
-                }
-                Text(decision ?? photo.stem)
-                    .font(.caption2)
-                    .foregroundStyle(selected ? .primary : .secondary)
-                    .lineLimit(1)
+                Text(photo.stem)
+                if let look { Text(look).foregroundStyle(.tertiary) }
             }
+            .font(.caption2)
+            .foregroundStyle(selected ? .primary : .secondary)
+            .lineLimit(1)
         }
         .task(id: photo.id) { await Thumbnails.shared.load(photo) }
     }
@@ -84,4 +88,7 @@ final class Thumbnails {
         guard let cg else { return }
         images[p.id] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
+
+    /// After a send the JPEGs change on disk; thumbnails are made again on demand.
+    func reset() { images = [:] }
 }

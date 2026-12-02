@@ -1,37 +1,40 @@
-// review.json, one per day folder, next to ImportLibrary's manifest.json: what you decided for each photo.
-// Written after every decision so a wedged camera or a crash never loses work.
+// review.json, one per day folder (next to the import record, manifest.json): for every photo, the look you picked,
+// your settings, and your decision. Written on every change, so nothing is lost if the app or the camera stops.
 import FujiKit
 import Foundation
 
 enum ReviewStatus: String, Codable, Sendable {
+    /// Not decided yet.
     case pending
-    /// Approved with a camera render of a look.
-    case approved
-    /// Approved as the camera JPEG, unchanged.
-    case keptJPEG = "kept_jpeg"
+    /// Keep: goes to Photos with its look (the camera JPEG when the look is "As shot").
+    case kept
+    /// Reject: moved to the Trash after the day is sent to Photos.
     case rejected
+    /// In the Photos library. The folder now holds just the RAF and the final JPEG.
+    case sent
 }
 
 struct ReviewEntry: Codable, Hashable, Sendable {
     var stem: String
-    var status: ReviewStatus
+    var status: ReviewStatus = .pending
     /// "SOOC" or "C1"…"C7".
-    var look: String?
-    /// The slot's name and recipe at the moment you approved (so the record survives later slot edits).
+    var look: String = "SOOC"
+    /// The slot's name and recipe when you picked it (so the record survives later edits to the camera's slots).
     var lookName: String?
     var recipe: Recipe?
     var adjustments: Adjustments?
-    /// Relative to the day folder, e.g. "developed/DSCF2041__C3+0.7.jpg". Set once the file is written.
+    /// The rendered final JPEG, relative to the day folder ("developed/DSCF2041.JPG"). Nil for "As shot" and until
+    /// the render has finished.
     var output: String?
-    /// The full render failed; the reason. Cleared on success.
+    /// The last render failed; the reason.
     var error: String?
-    var decidedAt: String
-    /// "camera" or "simulated" — so a simulated preview never passes for a real render.
-    var engine: String?
+    var decidedAt: String?
+    var sentAt: String?
+    var photosAssetID: String?
 }
 
 struct ReviewFile: Codable, Sendable {
-    var version = 1
+    var version = 2
     var entries: [String: ReviewEntry] = [:]
 }
 
@@ -41,31 +44,20 @@ final class ReviewStore {
 
     static func url(for folder: URL) -> URL { folder.appendingPathComponent("review.json") }
 
-    func entry(for photo: Photo) -> ReviewEntry? {
-        load(photo.folder).entries[photo.stem]
-    }
-
+    func entry(for photo: Photo) -> ReviewEntry? { load(photo.folder).entries[photo.stem] }
     func status(of photo: Photo) -> ReviewStatus { entry(for: photo)?.status ?? .pending }
 
-    func set(_ entry: ReviewEntry, for photo: Photo) {
-        var f = load(photo.folder)
-        f.entries[photo.stem] = entry
-        files[photo.folder] = f
-        save(photo.folder)
-    }
-
+    /// Change one photo's record, creating it on first use.
     func update(_ photo: Photo, _ body: (inout ReviewEntry) -> Void) {
-        guard var e = entry(for: photo) else { return }
-        body(&e)
-        set(e, for: photo)
-    }
-
-    func clear(_ photo: Photo) {
         var f = load(photo.folder)
-        f.entries[photo.stem] = nil
+        var e = f.entries[photo.stem] ?? ReviewEntry(stem: photo.stem)
+        body(&e)
+        f.entries[photo.stem] = e
         files[photo.folder] = f
         save(photo.folder)
     }
+
+    func forget() { files = [:] }
 
     private func load(_ folder: URL) -> ReviewFile {
         if let f = files[folder] { return f }

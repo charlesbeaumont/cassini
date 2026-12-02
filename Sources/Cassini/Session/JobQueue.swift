@@ -1,7 +1,7 @@
 // One camera command at a time, most urgent first. The X100VI wedges when RAW-conversion commands overlap, so every
 // engine call in the app goes through here.
 //   .preview  the photo you're looking at (only the newest request is kept)
-//   .full     approved photos being rendered full-size in the background
+//   .full     kept photos being rendered full-size in the background
 import Foundation
 
 @MainActor

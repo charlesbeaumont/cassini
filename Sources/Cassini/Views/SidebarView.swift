@@ -1,80 +1,71 @@
 import SwiftUI
 
-/// Things-style sidebar: smart lists with coloured icons and counts, the day folders below, camera status in the footer.
+/// Things-style sidebar: import at the top, then one row per import day. A day shows how many photos are left to
+/// decide, or a check once it has been sent to Photos.
 struct SidebarView: View {
     @Environment(DevelopSession.self) private var session
 
     var body: some View {
-        List(selection: Binding<PhotoFilter?>(get: { session.filter }, set: { session.filter = $0 ?? .all })) {
+        List(selection: Binding<String?>(get: { session.day }, set: { if let d = $0 { session.day = d } })) {
             Section {
                 Button { session.startImport() } label: {
                     Label { Text("Import from Camera") } icon: { Image(systemName: "arrow.down.circle.fill").foregroundStyle(.blue) }
                 }
                 .buttonStyle(.plain)
                 .disabled(session.importer.isBusy)
-                .help("Copy new photos off the camera (CONNECTION MODE › USB CARD READER) · ⌘I")
+                .help("Copy new photos off the camera (CONNECTION MODE › USB CARD READER) into Pictures › Cassini · ⌘I")
             }
-            Section {
-                row(.status(.pending), "To Do", "tray.fill", .blue)
-                row(.status(.approved), "Approved", "checkmark.circle.fill", .green)
-                row(.status(.keptJPEG), "Kept JPEG", "photo.fill", .teal)
-                row(.status(.rejected), "Rejected", "xmark.circle.fill", .secondary)
-            }
-            Section {
-                row(.all, "All Photos", "square.stack.fill", .orange)
-            }
-            if session.days.count > 0 {
-                Section(session.root?.lastPathComponent ?? "Days") {
-                    ForEach(session.days, id: \.self) { d in
-                        row(.day(d), DayFormat.title(d), "calendar", .red)
-                    }
+            Section("Days") {
+                ForEach(session.days, id: \.self) { d in
+                    DayRow(day: d).tag(d)
+                }
+                if session.days.isEmpty {
+                    Text("Nothing imported yet").foregroundStyle(.secondary)
                 }
             }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
     }
+}
 
-    private func row(_ f: PhotoFilter, _ title: String, _ icon: String, _ tint: Color) -> some View {
-        let n = session.count(f)
-        return Label {
-            Text(title)
+struct DayRow: View {
+    @Environment(DevelopSession.self) private var session
+    let day: String
+
+    var body: some View {
+        let left = session.undecided(on: day)
+        let sent = session.isSent(day)
+        Label {
+            Text(DayFormat.title(day))
         } icon: {
-            Image(systemName: icon).foregroundStyle(tint)
+            Image(systemName: sent ? "checkmark.circle.fill" : "calendar").foregroundStyle(sent ? .green : .red)
         }
-        .badge(n > 0 ? Text("\(n)") : nil)
-        .tag(f)
+        .badge(left > 0 ? Text("\(left)") : nil)
+        .help(sent ? "Sent to Photos" : left > 0 ? "\(left) photo\(left == 1 ? "" : "s") to decide" : "Decided · ready to send to Photos")
     }
 }
 
-/// Camera connection + the few app-level actions, like the bottom bar of Things' sidebar.
+/// Camera status and the library's location, like the bottom bar of Things' sidebar.
 struct SidebarFooter: View {
     @Environment(DevelopSession.self) private var session
-    @AppStorage("engine") private var engineChoice = EngineChoice.camera.rawValue
 
     var body: some View {
-        HStack(spacing: 8) {
-            status
-            Spacer(minLength: 4)
-            Menu {
-                Picker("Render with", selection: Binding(get: { engineChoice }, set: { new in
-                    engineChoice = new
-                    session.connect(EngineChoice(rawValue: new) ?? .camera)
-                })) {
-                    ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                .pickerStyle(.inline)
-                Button("Reconnect") { session.connect(EngineChoice(rawValue: engineChoice) ?? .camera) }
-                Divider()
-                Button("Import from Camera") { session.startImport() }
-                Button("Open Folder…") { FolderPicker.choose(into: session) }
-                Button("Show Developed Photos") { session.revealDeveloped() }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+        VStack(alignment: .leading, spacing: 8) {
+            Button { session.revealLibrary() } label: {
+                Label("Pictures › Cassini", systemImage: "folder")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(.plain)
+            .help("Imported photos live in \((session.root ?? AppConfig.libraryRoot).path). Click to show in Finder.")
+            HStack(spacing: 8) {
+                status
+                Spacer(minLength: 4)
+                Button { session.connect() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless)
+                    .help("Reconnect the camera and re-read C1–C7")
+            }
         }
         .font(.callout)
         .padding(.horizontal, 14)
@@ -84,11 +75,11 @@ struct SidebarFooter: View {
     @ViewBuilder private var status: some View {
         switch session.connection {
         case .disconnected:
-            dot(.secondary, "Not connected")
+            dot(.secondary, "Camera not connected")
         case .connecting:
             HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Connecting…").foregroundStyle(.secondary) }
         case .connected(let kind) where kind == "simulated":
-            dot(.orange, "Simulator").help("No camera. Looks are rough stand-ins, not Fuji colour.")
+            dot(.orange, "Simulator")
         case .connected:
             dot(.green, "X100VI")
         case .failed(let why):
@@ -107,8 +98,10 @@ struct SidebarFooter: View {
 enum DayFormat {
     private static let parse: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f }()
     private static let show: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE d MMM"; return f }()
+    private static let long: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEEE d MMMM"; return f }()
     /// "2026-12-01" → "Tue 1 Dec"; anything else as is.
-    static func title(_ folder: String) -> String {
-        parse.date(from: folder).map(show.string(from:)) ?? folder
-    }
+    static func title(_ folder: String) -> String { parse.date(from: folder).map(show.string(from:)) ?? folder }
+    /// "2026-12-01" → "Tuesday 1 December".
+    static func longTitle(_ folder: String) -> String { parse.date(from: folder).map(long.string(from:)) ?? folder }
+    static func isDay(_ s: String) -> Bool { parse.date(from: s) != nil }
 }

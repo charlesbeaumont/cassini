@@ -13,8 +13,12 @@ struct Photo: Identifiable, Hashable, Sendable {
     var displayName: String { stem }
     var canRender: Bool { raf != nil }
 
-    /// Where approved output goes: `<day folder>/developed/`.
+    /// The day folder's name ("2026-12-02").
+    var dayName: String { folder.lastPathComponent }
+    /// Where final renders wait until they're sent: `<day>/developed/`.
     var developedFolder: URL { folder.appendingPathComponent("developed", isDirectory: true) }
+    /// The final render, named exactly like the RAF (DSCF2041.RAF → DSCF2041.JPG) so Photos pairs them.
+    var finalRenderURL: URL { developedFolder.appendingPathComponent("\(stem).JPG") }
 }
 
 enum PhotoScanner {
