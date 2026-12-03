@@ -10,7 +10,7 @@ struct DayHeader: View {
             let sent = session.isSent(day)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(DayFormat.longTitle(day)).font(.system(size: 24, weight: .bold))
+                    Text(session.isAllPhotos ? "All Photos" : DayFormat.longTitle(day)).font(.system(size: 24, weight: .bold))
                     Text(summary(t, sent: sent)).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -21,8 +21,10 @@ struct DayHeader: View {
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                    .disabled(t.pending > 0 || (t.kept == 0 && t.rejected == 0))
-                    .help(t.pending > 0 ? "Decide the remaining \(t.pending) first (⏎ keep, X reject)" : "Add the kept photos to Photos as RAW+JPEG")
+                    .disabled((t.pending > 0 && !session.isAllPhotos) || (t.kept == 0 && t.rejected == 0))
+                    .help(session.isAllPhotos
+                          ? "Send every decided photo; undecided ones stay for later"
+                          : t.pending > 0 ? "Decide the remaining \(t.pending) first (⏎ keep, X reject)" : "Add the kept photos to Photos as RAW+JPEG")
                 }
             }
             .padding(.horizontal, 28)
@@ -38,7 +40,7 @@ struct DayHeader: View {
         if t.kept > 0 { parts.append("\(t.kept) kept") }
         if t.rejected > 0 { parts.append("\(t.rejected) rejected") }
         if t.sent > 0 { parts.append("\(t.sent) in Photos") }
-        if t.pending == 0 && t.kept + t.rejected > 0 { parts.append("ready to send") }
+        if (t.pending == 0 || session.isAllPhotos) && t.kept + t.rejected > 0 { parts.append("ready to send") }
         return parts.joined(separator: " · ")
     }
 }
@@ -205,13 +207,15 @@ struct SendCard: View {
             switch s.phase {
             case .idle:
                 EmptyView()
-            case .confirming(let day, let keep, let reject):
+            case .confirming(let day, let keep, let reject, let later):
                 Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(.blue)
-                Text("Send \(DayFormat.title(day)) to Photos?").font(.title3.weight(.semibold))
+                Text(day == DevelopSession.allPhotos ? "Send all decided photos to Photos?" : "Send \(DayFormat.title(day)) to Photos?")
+                    .font(.title3.weight(.semibold))
                 VStack(alignment: .leading, spacing: 6) {
                     if keep > 0 { line("checkmark.circle.fill", .green, keep == 1 ? "1 kept photo goes to Photos as RAW+JPEG, with its look" : "\(keep) kept photos go to Photos as RAW+JPEG, each with its look") }
                     if reject > 0 { line("trash", .red, reject == 1 ? "1 rejected photo moves to the Trash" : "\(reject) rejected photos move to the Trash") }
-                    line("folder", .secondary, "The day's folder keeps just the RAF and the final JPEG")
+                    line("folder", .secondary, "Each day's folder keeps just the RAF and the final JPEG")
+                    if later > 0 { line("circle", .secondary, later == 1 ? "1 undecided photo stays for later" : "\(later) undecided photos stay for later") }
                 }
                 .font(.callout)
                 HStack {

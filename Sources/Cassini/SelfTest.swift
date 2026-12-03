@@ -42,6 +42,7 @@ enum SelfTest {
                 case "send-ask": if let d = session.day { session.sender.ask(d, session: session) }
                 case "send-cancel": session.sender.cancel()
                 case "more": session.showMore = true
+                case "all": session.day = DevelopSession.allPhotos
                 case "import-ask": session.startImport()
                 case "import": print("\(stamp()) import started"); session.startImport()
                 case "await-develop":

@@ -40,6 +40,8 @@ The app is ad-hoc signed, not notarised. On another Mac, right-click › Open th
 3. **Send to Photos**: when every photo of the day is decided, **Send to Photos** adds each kept photo to Photos as
    one RAW+JPEG item — your final JPEG, named exactly like its RAF, with the RAF alongside — then moves rejected
    photos and replaced camera JPEGs to the Trash. The day gets a check in the sidebar.
+4. **All Photos** (top of the sidebar) shows every day in one strip. Its **Send to Photos** sends everything that's
+   decided and leaves undecided photos for later.
 
 Tested on an X100VI with firmware 1.31: import of 23 files at about 27 MB/s.
 

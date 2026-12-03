@@ -80,7 +80,7 @@ final class DevelopSession {
         cache = [:]
         cacheOrder = []
         reviewRevision += 1
-        if let d = day, days.contains(d) { dayChanged() } else { day = days.first { dayHasWork($0) } ?? days.first }
+        if let d = day, days.contains(d) || d == Self.allPhotos { dayChanged() } else { day = days.first { dayHasWork($0) } ?? days.first }
     }
 
     func rescan() { if let root { open(root) } }
@@ -88,7 +88,11 @@ final class DevelopSession {
     /// Day folders, newest first.
     var days: [String] { Array(Set(photos.map(\.dayName))).sorted(by: >) }
 
-    func photos(on day: String) -> [Photo] { photos.filter { $0.dayName == day } }
+    /// The sidebar's "All Photos" row: every day at once.
+    static let allPhotos = "*all*"
+    var isAllPhotos: Bool { day == Self.allPhotos }
+
+    func photos(on day: String) -> [Photo] { day == Self.allPhotos ? photos : photos.filter { $0.dayName == day } }
     var dayPhotos: [Photo] { day.map(photos(on:)) ?? [] }
 
     func dayHasWork(_ d: String) -> Bool { _ = reviewRevision; return photos(on: d).contains { reviews.status(of: $0) != .sent } }

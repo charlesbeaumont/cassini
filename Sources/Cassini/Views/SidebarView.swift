@@ -15,6 +15,9 @@ struct SidebarView: View {
                 .disabled(session.importer.isBusy)
                 .help("Copy new photos off the camera (CONNECTION MODE › USB CARD READER) into Pictures › Cassini · ⌘I")
             }
+            Section {
+                AllPhotosRow().tag(DevelopSession.allPhotos)
+            }
             Section("Days") {
                 ForEach(session.days, id: \.self) { d in
                     DayRow(day: d).tag(d)
@@ -26,6 +29,21 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
+    }
+}
+
+struct AllPhotosRow: View {
+    @Environment(DevelopSession.self) private var session
+
+    var body: some View {
+        let left = session.undecided(on: DevelopSession.allPhotos)
+        Label {
+            Text("All Photos")
+        } icon: {
+            Image(systemName: "square.stack.fill").foregroundStyle(.orange)
+        }
+        .badge(left > 0 ? Text("\(left)") : nil)
+        .help("Every photo from every day. Send to Photos here sends everything that's decided.")
     }
 }
 
@@ -104,4 +122,7 @@ enum DayFormat {
     /// "2026-12-01" → "Tuesday 1 December".
     static func longTitle(_ folder: String) -> String { parse.date(from: folder).map(long.string(from:)) ?? folder }
     static func isDay(_ s: String) -> Bool { parse.date(from: s) != nil }
+    private static let tiny: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM"; return f }()
+    /// "2026-12-01" → "1 Dec".
+    static func short(_ folder: String) -> String { parse.date(from: folder).map(tiny.string(from:)) ?? folder }
 }

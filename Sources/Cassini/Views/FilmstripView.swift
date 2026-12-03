@@ -13,7 +13,7 @@ struct FilmstripView: View {
                 LazyHStack(spacing: 10) {
                     ForEach(session.dayPhotos) { p in
                         FilmstripCell(photo: p, selected: p.id == session.currentID, status: session.status(of: p),
-                                      look: session.lookLabel(p))
+                                      look: session.lookLabel(p), day: session.isAllPhotos ? DayFormat.short(p.dayName) : nil)
                             .id(p.id)
                             .onTapGesture { session.select(p.id) }
                     }
@@ -35,6 +35,8 @@ struct FilmstripCell: View {
     let selected: Bool
     let status: ReviewStatus
     let look: String?
+    /// Shown in All Photos, where the strip spans several days.
+    var day: String? = nil
 
     var body: some View {
         VStack(spacing: 5) {
@@ -59,6 +61,7 @@ struct FilmstripCell: View {
             .padding(3)
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
             HStack(spacing: 4) {
+                if let day { Text(day).foregroundStyle(.tertiary) }
                 Text(photo.stem)
                 if let look { Text(look).foregroundStyle(.tertiary) }
             }

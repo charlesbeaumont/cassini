@@ -18,7 +18,8 @@ import Photos
 final class SendController {
     enum Phase: Equatable {
         case idle
-        case confirming(day: String, keep: Int, reject: Int)
+        /// `later`: undecided photos that stay behind (All Photos sends whatever is decided).
+        case confirming(day: String, keep: Int, reject: Int, later: Int)
         case rendering(left: Int)
         case sending(index: Int, of: Int)
         case finished(String)
@@ -37,8 +38,10 @@ final class SendController {
     /// Step 1: show what will happen.
     func ask(_ day: String, session: DevelopSession) {
         let t = session.tally(day)
-        guard t.pending == 0, t.kept > 0 || t.rejected > 0 else { return }
-        phase = .confirming(day: day, keep: t.kept, reject: t.rejected)
+        // A single day goes once it's fully decided; All Photos sends what's decided and leaves the rest for later.
+        let all = day == DevelopSession.allPhotos
+        guard all || t.pending == 0, t.kept > 0 || t.rejected > 0 else { return }
+        phase = .confirming(day: day, keep: t.kept, reject: t.rejected, later: all ? t.pending : 0)
     }
 
     func cancel() { if !isBusy { phase = .idle } }
@@ -93,7 +96,7 @@ final class SendController {
                     trashed += 1
                 }
             }
-            if let any = photos.first { Self.removeIfEmpty(any.developedFolder) }
+            for folder in Set(photos.map(\.developedFolder)) { Self.removeIfEmpty(folder) }
 
             session.rescan()
             session.flash(Toast(text: "\(sent) sent to Photos", icon: "photo.on.rectangle.angled", tint: .sent))
