@@ -1,0 +1,47 @@
+# Pushing a tag vX.Y.Z publishes a GitHub release: it checks the tag against the app's version, builds the app, and
+# attaches Cassini-X.Y.Z.zip (+ .sha256) with that version's CHANGELOG section as the notes. See RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/Cassini/Info.plist)"
+          echo "tag $tag, app $app"
+          test "$tag" = "$app" || { echo "::error::Tag v$tag doesn't match Info.plist $app (run make bump V=$tag)"; exit 1; }
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          Scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          test -s notes.md || { echo "::error::CHANGELOG.md has no ## [${GITHUB_REF_NAME#v}] section"; exit 1; }
+          cat notes.md
+
+      - name: Build
+        run: |
+          swift --version
+          make dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          assets="build/Cassini-$v.zip build/Cassini-$v.zip.sha256"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Already published (e.g. by hand): leave its notes and assets alone.
+            echo "Release $GITHUB_REF_NAME exists; not replacing it."
+          else
+            gh release create "$GITHUB_REF_NAME" $assets --title "Cassini $v" --notes-file notes.md --verify-tag
+          fi

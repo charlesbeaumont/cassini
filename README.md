@@ -10,20 +10,33 @@ Named after Giovanni Cassini, who found the gap in Saturn's rings.
 The icon is a star printed in Ai 藍 (indigo, as in aizome cloth) on Shironeri 白練 (silk-white) washi, two
 traditional Japanese colours.
 
+Unofficial: not made by, affiliated with or endorsed by FUJIFILM.
+
+## Install
+
+Download `Cassini-x.y.z.zip` from [Releases](https://github.com/charlesbeaumont/cassini/releases), unzip it and
+move **Cassini.app** to Applications. Needs macOS 15 or later on Apple Silicon. The app is ad-hoc signed, not
+notarised: the first time, right-click › Open (or System Settings › Privacy & Security › Open Anyway).
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md). How releases are made: [RELEASING.md](RELEASING.md).
+
 ## Build
 
 Needs macOS 15+ and Swift 6 (the Command Line Tools are enough; Xcode isn't required).
 
 ```sh
 make open        # build build/Cassini.app and launch it
+make install     # build and copy it to /Applications (quit Cassini first)
 make app         # just build the app bundle
-make zip         # build/Cassini-0.1.0.zip to share
+make dist        # build/Cassini-<version>.zip + .sha256, as attached to a release
 make run         # debug build from the terminal
 make selftest    # demo photos + simulator + scripted key presses, snapshots in ./selftest-out
 make icon        # redraw the icon from Scripts/icon-star.swift
 ```
 
-The app is ad-hoc signed, not notarised. On another Mac, right-click › Open the first time.
+## License
+
+[MIT](LICENSE). Uses [FujiKit](https://github.com/maam00/fujikit) (MIT).
 
 ## How it works
 

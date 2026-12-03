@@ -7,6 +7,12 @@
 #   make selftest demo photos + simulator + scripted key presses; window snapshots in ./selftest-out
 #   make icon     redraw Resources/AppIcon-1024.png and Resources/AppIcon.icns
 #
+# Releasing (see RELEASING.md):
+#   make bump V=0.2.0   set the version in Info.plist (and bump the build number)
+#   make dist           build/Cassini-<version>.zip + .sha256, what a GitHub release ships
+#   make notes          print this version's CHANGELOG section (the release notes)
+#   make install        copy build/Cassini.app to /Applications
+#
 # Info.plist is also embedded into the bare binary (linker section), the same way FujiKit's `fuji` CLI does it, so
 # `make run` can ask for USB camera access too.
 
@@ -14,7 +20,10 @@ VERSION     := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionSt
 PLIST       := $(CURDIR)/Sources/Cassini/Info.plist
 PLIST_FLAGS := -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$(PLIST)"
 
-.PHONY: build release app open zip run selftest icon clean
+BUILD       := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Sources/Cassini/Info.plist)
+NEXT_BUILD  := $(shell echo $$(( $(BUILD) + 1 )))
+
+.PHONY: build release app open zip dist notes bump install run selftest icon clean
 build:
 	swift build $(PLIST_FLAGS)
 
@@ -37,6 +46,26 @@ open: app
 zip: app
 	cd build && ditto -c -k --keepParent Cassini.app Cassini-$(VERSION).zip
 	@echo "built build/Cassini-$(VERSION).zip"
+
+dist: zip
+	cd build && shasum -a 256 Cassini-$(VERSION).zip > Cassini-$(VERSION).zip.sha256
+	@cat build/Cassini-$(VERSION).zip.sha256
+
+notes:
+	@Scripts/release-notes.sh $(VERSION)
+
+# make bump V=0.2.0 — the version a release will carry; the build number goes up by one.
+bump:
+	@test -n "$(V)" || (echo "usage: make bump V=x.y.z" && exit 1)
+	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(V)" Sources/Cassini/Info.plist
+	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(NEXT_BUILD)" Sources/Cassini/Info.plist
+	@echo "version $(V) (build $(NEXT_BUILD)); now add a ## [$(V)] section to CHANGELOG.md"
+
+# Replaces /Applications/Cassini.app with this build (quit Cassini first).
+install: app
+	@if pgrep -x Cassini >/dev/null; then echo "Quit Cassini first." && exit 1; fi
+	ditto build/Cassini.app /Applications/Cassini.app
+	@echo "installed /Applications/Cassini.app $(VERSION)"
 
 run: build
 	.build/debug/Cassini

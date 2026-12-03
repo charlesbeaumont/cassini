@@ -1,0 +1,25 @@
+# Builds the app on every push to main and every pull request, so a broken build never reaches a release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Build the app bundle
+        run: make app
+      - name: Check the bundle
+        run: |
+          plutil -lint build/Cassini.app/Contents/Info.plist
+          codesign --verify --verbose=2 build/Cassini.app
