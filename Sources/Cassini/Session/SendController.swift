@@ -73,7 +73,7 @@ final class SendController {
                 phase = .sending(index: i + 1, of: kept.count)
                 guard let jpeg = finalJPEG(p, session) else { continue }
                 do {
-                    let id = try await Self.addToPhotos(jpeg: jpeg, raf: p.raf, stem: p.stem)
+                    let id = try await PhotosWriter.add(jpeg: jpeg, raf: p.raf, stem: p.stem)
                     try tidyKept(p, finalJPEG: jpeg)
                     session.reviews.update(p) { e in
                         e.status = .sent; e.sentAt = ReviewStore.now(); e.photosAssetID = id; e.output = nil
@@ -125,13 +125,17 @@ final class SendController {
         let items = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         if items.filter({ $0 != ".DS_Store" }).isEmpty { try? FileManager.default.removeItem(at: folder) }
     }
+}
 
+/// Talks to PhotoKit off the main actor. PhotoKit runs the change block on its own transaction queue, so the block
+/// must not be main-actor isolated (Swift 6 traps when isolated code runs on the wrong queue).
+enum PhotosWriter {
     /// One Photos item: the JPEG as the photo, the RAF as its RAW alternate. Returns the new asset's identifier.
-    private static func addToPhotos(jpeg: URL, raf: URL?, stem: String) async throws -> String {
+    nonisolated static func add(jpeg: URL, raf: URL?, stem: String) async throws -> String {
         // The JPEG goes in as data and the RAW as a file: the combination reported to work for RAW+JPEG pairs.
         let data = try Data(contentsOf: jpeg)
         let box = IDBox()
-        try await PHPhotoLibrary.shared().performChanges {
+        try await PHPhotoLibrary.shared().performChanges { @Sendable in
             let request = PHAssetCreationRequest.forAsset()
             let photo = PHAssetResourceCreationOptions()
             photo.originalFilename = "\(stem).JPG"
