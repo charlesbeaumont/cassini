@@ -23,9 +23,13 @@ PLIST_FLAGS := -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlink
 BUILD       := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Sources/Cassini/Info.plist)
 NEXT_BUILD  := $(shell echo $$(( $(BUILD) + 1 )))
 
-.PHONY: build release app open zip dist notes bump install run selftest icon clean
+.PHONY: build test release app open zip dist notes bump install run selftest icon clean
 build:
 	swift build $(PLIST_FLAGS)
+
+# No camera needed: scratch folders, a stand-in camera and a stand-in card.
+test:
+	swift test
 
 release:
 	swift build -c release $(PLIST_FLAGS)

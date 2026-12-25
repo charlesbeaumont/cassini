@@ -16,6 +16,7 @@ struct FilmstripView: View {
                                       look: session.lookLabel(p), day: session.isAllPhotos ? DayFormat.short(p.dayName) : nil)
                             .id(p.id)
                             .onTapGesture { session.select(p.id) }
+                            .contextMenu { Button("Show in Finder", systemImage: "folder") { session.showInFinder(p) } }
                     }
                 }
                 .padding(.horizontal, 28)
@@ -79,9 +80,9 @@ final class Thumbnails {
     static let shared = Thumbnails()
     private(set) var images: [String: NSImage] = [:]
 
-    func load(_ p: Photo) async {
-        if images[p.id] != nil { return }
-        guard let src = p.jpeg ?? p.raf else { return }
+    func load(_ p: Photo, again: Bool = false) async {
+        if !again, images[p.id] != nil { return }
+        let src = p.jpeg ?? p.raf ?? p.jpegURL
         let cg = await Task.detached(priority: .utility) { () -> CGImage? in
             guard let s = CGImageSourceCreateWithURL(src as CFURL, nil) else { return nil }
             let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 240,
@@ -92,6 +93,12 @@ final class Thumbnails {
         images[p.id] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
-    /// After a send the JPEGs change on disk; thumbnails are made again on demand.
+    /// The photo's JPEG was replaced: make its thumbnail again. The old one stays up until then.
+    func refresh(_ p: Photo) {
+        guard images[p.id] != nil else { return }
+        Task { await load(p, again: true) }
+    }
+
+    /// After a scan the JPEGs may have changed on disk; thumbnails are made again on demand.
     func reset() { images = [:] }
 }

@@ -31,6 +31,7 @@ make app         # just build the app bundle
 make dist        # build/Cassini-<version>.zip + .sha256, as attached to a release
 make run         # debug build from the terminal
 make selftest    # demo photos + simulator + scripted key presses, snapshots in ./selftest-out
+make test        # the tests (no camera needed)
 make icon        # redraw the icon from Scripts/icon-star.swift
 ```
 
@@ -41,18 +42,18 @@ make icon        # redraw the icon from Scripts/icon-star.swift
 ## How it works
 
 1. **Import** (camera on **CONNECTION MODE › USB CARD READER**): **Import from Camera** (⌘I) asks what to copy into
-   `~/Pictures/Cassini/<YYYY-MM-DD>/` — photos **new since the last import** (the default: taken after the newest
-   photo already imported), photos **taken after** a date and time you pick, or **everything** not imported yet.
-   A file name that is already anywhere in the library (on disk, in a day's `manifest.json`, or already sent to
-   Photos) is never downloaded again, so a photo you edited can't be overwritten or duplicated. The card is only
-   read. Capture times come from the camera's clock: keep its date, time and time zone right.
+   `~/Pictures/Cassini/<YYYY-MM-DD>/` — photos **new since the last import** (the default; an import that was cut
+   short is continued), photos **taken after** a date and time you pick, or **everything** not imported yet.
+   Photos are recognised by their RAF: its name and when it was taken. One that was imported before is never
+   downloaded again, so a photo you edited can't be overwritten or duplicated. The card is only read. Capture times come from the camera's clock: keep its date, time and time zone right.
 2. **Process** (switch the camera to **USB RAW CONV./BACKUP RESTORE**; Cassini notices by itself): pick a day in
    the sidebar and go through its photos. For each one choose a look (As shot or C1–C7), exposure and any fine
    settings — all remembered per photo — then **Keep** (⏎) or **Reject** (X). A kept photo with a look is rendered
-   full size on the camera in the background.
+   full size on the camera in the background, and the result replaces the camera's JPEG in the day's folder (that
+   one moves to the Trash). Go back to As shot and the camera's JPEG is put back.
 3. **Send to Photos**: when every photo of the day is decided, **Send to Photos** adds each kept photo to Photos as
    one RAW+JPEG item — your final JPEG, named exactly like its RAF, with the RAF alongside — then moves rejected
-   photos and replaced camera JPEGs to the Trash. The day gets a check in the sidebar.
+   photos to the Trash. The day gets a check in the sidebar.
 4. **All Photos** (top of the sidebar) shows every day in one strip. Its **Send to Photos** sends everything that's
    decided and leaves undecided photos for later.
 
@@ -66,22 +67,29 @@ View › Appearance switches between Dark (the default), Light and Match System.
 |---|---|
 | `0`–`7` | Look: as shot, or C1–C7 from the camera |
 | `←` `→` | Exposure −/+ ⅓ EV (−2…+3) |
-| hold `Space` | Compare with the camera JPEG |
+| hold `Space` | Compare with the camera's version |
 | `⏎` | Keep |
 | `X` | Reject (moved to the Trash only when the day is sent) |
 | `U` | Undo the decision |
 | `R` | Reset exposure and fine settings to the look |
 | `↑` `↓` | Previous / next photo |
 
+Right-click a photo in the strip and choose **Show in Finder** to get to its files.
+
 ## Files
 
 ```
 ~/Pictures/Cassini/2026-12-02/DSCF2041.RAF      as imported
-~/Pictures/Cassini/2026-12-02/DSCF2041.JPG      the camera JPEG; after sending, your final JPEG
-~/Pictures/Cassini/2026-12-02/developed/        final renders waiting to be sent (same names as the RAFs)
-~/Pictures/Cassini/2026-12-02/manifest.json     what was imported (file names and sizes)
-~/Pictures/Cassini/2026-12-02/review.json       per photo: look, settings, decision, sent to Photos
+~/Pictures/Cassini/2026-12-02/DSCF2041.JPG      the camera's JPEG; your final JPEG once you keep it with a look
+
+~/Library/Application Support/Cassini/
+  Days/2026-12-02.json                          per photo: look, settings, decision, import, sent to Photos
+  Imports.json                                  how far the last complete import got, and photos you removed
 ```
+
+The records clean up after themselves. When a photo's files are gone, its settings are kept for 30 days, so putting it
+back from the Trash brings them back. After that only its name and capture time stay, so it isn't imported again, until
+it's no longer on the camera's card.
 
 ## Developer switches
 

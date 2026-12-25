@@ -29,6 +29,14 @@ enum EngineError: LocalizedError {
     }
 }
 
+/// The JPEG inside a RAF: the camera's own rendering at 13 megapixels (X100VI, 4416×2944). Good for looking and comparing.
+enum RAFPreview {
+    static func jpeg(_ raf: URL) -> Data? {
+        // Mapped, so only the preview's few MB are read, not the whole 87 MB file.
+        (try? Data(contentsOf: raf, options: .mappedIfSafe)).flatMap(RAFHeader.embeddedJPEG)
+    }
+}
+
 /// Human text for any error, with the camera's wedge hint kept.
 func describe(_ error: any Error) -> String {
     if let e = error as? RawConvError { return e.description }
@@ -38,3 +46,11 @@ func describe(_ error: any Error) -> String {
 }
 
 func isWedge(_ error: any Error) -> Bool { (error as? RawConvError)?.isWedge ?? false }
+
+/// The camera went away (unplugged, switched off, or changed mode).
+func isDisconnect(_ error: any Error) -> Bool {
+    switch error as? CameraError {
+    case .disconnected, .noCamera: true
+    default: false
+    }
+}

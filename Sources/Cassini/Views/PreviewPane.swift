@@ -53,7 +53,7 @@ struct PreviewPane: View {
         let showJPEG = session.comparing && session.previewIsRender
         VStack(spacing: 10) {
             ZStack {
-                if let p, let img = showJPEG ? DevelopSession.loadJPEG(p) : session.preview {
+                if let p, let img = showJPEG ? session.original(p) : session.preview {
                     Image(nsImage: img)
                         .resizable()
                         .interpolation(.high)
@@ -214,7 +214,7 @@ struct SendCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if keep > 0 { line("checkmark.circle.fill", .green, keep == 1 ? "1 kept photo goes to Photos as RAW+JPEG, with its look" : "\(keep) kept photos go to Photos as RAW+JPEG, each with its look") }
                     if reject > 0 { line("trash", .red, reject == 1 ? "1 rejected photo moves to the Trash" : "\(reject) rejected photos move to the Trash") }
-                    line("folder", .secondary, "Each day's folder keeps just the RAF and the final JPEG")
+                    line("folder", .secondary, "The RAF and the final JPEG also stay in Pictures › Cassini")
                     if later > 0 { line("circle", .secondary, later == 1 ? "1 undecided photo stays for later" : "\(later) undecided photos stay for later") }
                 }
                 .font(.callout)

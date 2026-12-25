@@ -19,23 +19,36 @@ struct ImportCard: View {
             case .listing:
                 header("arrow.down.circle", .blue, "Reading the card…")
                 ProgressView().controlSize(.small)
-            case .downloading(let i, let n, let name, let fraction):
-                header("arrow.down.circle", .blue, "Importing \(i) of \(n)")
-                ProgressView(value: (Double(i - 1) + fraction) / Double(max(n, 1)))
+            case .downloading(let p):
+                header("arrow.down.circle", .blue, "Importing photo \(p.photo) of \(p.photos)")
+                ProgressView(value: p.fraction)
                     .frame(width: 260)
-                hint(name)
-            case .waitingForDevelopMode(let n):
-                header("checkmark.circle.fill", .green, n == 0 ? "Nothing new on the card" : "\(n) file\(n == 1 ? "" : "s") imported")
+                hint([p.name, p.timeLeft()].compactMap { $0 }.joined(separator: " · "))
+                    .monospacedDigit()
+            case .waitingForDevelopMode(let r):
+                header("checkmark.circle.fill", .green, r.title)
+                if !r.detail.isEmpty { hint(r.detail) }
                 hint("Now switch the camera to\nCONNECTION MODE › USB RAW CONV./BACKUP RESTORE.\nCassini continues by itself.")
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Waiting for the camera…").foregroundStyle(.secondary).font(.callout)
                 }
-                Button("Not Now") { imp.dismiss() }.buttonStyle(.bordered)
-            case .finished(let text):
-                header("checkmark.circle.fill", .green, "Import done")
-                hint(text)
-                Button("OK") { imp.dismiss() }.buttonStyle(.borderedProminent)
+                HStack {
+                    if r.older > 0 { Button("Import Older Too") { imp.importOlder(session: session) }.buttonStyle(.bordered) }
+                    Button("Not Now") { imp.dismiss() }.buttonStyle(.bordered)
+                }
+            case .finished(let r):
+                header(r.isComplete ? "checkmark.circle.fill" : "exclamationmark.circle.fill", r.isComplete ? .green : .orange, r.title)
+                if !r.detail.isEmpty { hint(r.detail) }
+                HStack {
+                    if !r.isComplete {
+                        Button("Close") { imp.dismiss() }.buttonStyle(.bordered)
+                        Button("Continue Import") { imp.resume(session: session) }.buttonStyle(.borderedProminent)
+                    } else {
+                        if r.older > 0 { Button("Import Older Too") { imp.importOlder(session: session) }.buttonStyle(.bordered) }
+                        Button("OK") { imp.dismiss() }.buttonStyle(.borderedProminent)
+                    }
+                }
             case .failed(let text):
                 header("exclamationmark.circle.fill", .orange, "Couldn't import")
                 hint(text)
@@ -75,14 +88,14 @@ struct ImportChoice: View {
         VStack(spacing: 14) {
             Image(systemName: "arrow.down.circle.fill").font(.system(size: 40)).foregroundStyle(.blue)
             Text("Import from Camera").font(.title3.weight(.semibold))
-            if let last = idx.lastImportAt {
+            if let last = imp.lastImportAt {
                 Text("Last import \(last.formatted(date: .abbreviated, time: .shortened))")
                     .font(.callout).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Import", selection: $imp.scope) {
-                    if let newest = idx.newestCapture {
-                        Text("New since the last import (taken after \(newest.date.formatted(date: .abbreviated, time: .shortened)))")
+                    if let from = idx.completeThrough {
+                        Text("New since the last import (taken after \(from.date.formatted(date: .abbreviated, time: .shortened)))")
                             .tag(ImportController.Scope.sinceLast)
                     }
                     Text("Taken after…").tag(ImportController.Scope.since)

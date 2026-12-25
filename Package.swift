@@ -13,6 +13,10 @@ let package = Package(
             dependencies: [.product(name: "FujiKit", package: "fujikit")],
             exclude: ["Info.plist"]
         ),
+        .testTarget(
+            name: "CassiniTests",
+            dependencies: ["Cassini", .product(name: "FujiKit", package: "fujikit")]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

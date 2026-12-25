@@ -15,10 +15,9 @@ struct Photo: Identifiable, Hashable, Sendable {
 
     /// The day folder's name ("2026-12-02").
     var dayName: String { folder.lastPathComponent }
-    /// Where final renders wait until they're sent: `<day>/developed/`.
-    var developedFolder: URL { folder.appendingPathComponent("developed", isDirectory: true) }
-    /// The final render, named exactly like the RAF (DSCF2041.RAF → DSCF2041.JPG) so Photos pairs them.
-    var finalRenderURL: URL { developedFolder.appendingPathComponent("\(stem).JPG") }
+    /// The photo's one JPEG, named exactly like the RAF (DSCF2041.RAF → DSCF2041.JPG) so Photos pairs them. First the
+    /// camera's, then your render in its place.
+    var jpegURL: URL { jpeg ?? folder.appendingPathComponent("\(stem).JPG") }
 }
 
 enum PhotoScanner {
@@ -26,12 +25,12 @@ enum PhotoScanner {
     static let rafExtensions: Set<String> = ["raf"]
 
     /// Finds photos in `root`. If `root` holds day folders (ImportLibrary's `YYYY-MM-DD` layout), each is scanned;
-    /// files sitting directly in `root` are included too. `developed/` and hidden folders are skipped.
+    /// files sitting directly in `root` are included too. Hidden folders are skipped.
     static func scan(_ root: URL) -> [Photo] {
         let fm = FileManager.default
         var folders = [root]
         if let subs = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
-            for u in subs where (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && u.lastPathComponent != "developed" {
+            for u in subs where (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 folders.append(u)
             }
         }

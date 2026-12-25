@@ -67,5 +67,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
+    /// Quitting while photos are being added waits for that to finish.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let session = DevelopSession.shared
+        guard session.sender.isBusy else { return .terminateNow }
+        Task { @MainActor in
+            while session.sender.isBusy { try? await Task.sleep(for: .milliseconds(200)) }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

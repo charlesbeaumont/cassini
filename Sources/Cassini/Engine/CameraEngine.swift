@@ -30,17 +30,17 @@ actor CameraEngine: DevelopEngine {
     /// Opens the session and reads C1–C7. On any failure the USB session is closed again: a session left open (e.g.
     /// the camera answered in USB CARD READER mode) blocks the import's card listing until it times out.
     func connect(timeout: Duration) async throws -> [Look] {
+        // A camera that was unplugged or switched off has forgotten the RAF it had.
+        loadedID = nil
         do {
             try await camera.connect(timeout: timeout)
             _ = try await converter.connect(timeout: .seconds(10))
+            return try await camera.readAll().map { s in
+                Look(slot: s.slot, name: s.name.isEmpty ? "C\(s.slot)" : s.name, recipe: s.recipe)
+            }
         } catch {
-            loadedID = nil
             await transport.close()
             throw error
-        }
-        let slots = try await camera.readAll()
-        return slots.map { s in
-            Look(slot: s.slot, name: s.name.isEmpty ? "C\(s.slot)" : s.name, recipe: s.recipe)
         }
     }
 

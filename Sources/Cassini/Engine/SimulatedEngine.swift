@@ -38,7 +38,7 @@ actor SimulatedEngine: DevelopEngine {
 
     func render(_ photo: Photo, settings: RenderSettings, full: Bool) async throws -> Data {
         try await Task.sleep(for: full ? fullDelay : previewDelay)
-        guard var image = Self.sourceImage(photo) else { throw EngineError.unreadable(photo.stem) }
+        guard var image = original(photo) else { throw EngineError.unreadable(photo.stem) }
         if !full {
             let longEdge = max(image.extent.width, image.extent.height)
             if longEdge > 1600 {
@@ -56,10 +56,15 @@ actor SimulatedEngine: DevelopEngine {
 
     func disconnect() async {}
 
-    private static func sourceImage(_ photo: Photo) -> CIImage? {
-        if let j = photo.jpeg, let img = CIImage(contentsOf: j, options: [.applyOrientationProperty: true]) { return img }
-        if let r = photo.raf, let d = try? Data(contentsOf: r), let jpg = RAFHeader.embeddedJPEG(d) { return CIImage(data: jpg) }
-        return nil
+    /// The photo as first seen: its JPEG on disk gets replaced by the render, which must not be rendered again.
+    private var originals: [String: CIImage] = [:]
+
+    private func original(_ photo: Photo) -> CIImage? {
+        if let o = originals[photo.id] { return o }
+        guard let data = photo.jpeg.flatMap({ try? Data(contentsOf: $0) }) ?? photo.raf.flatMap(RAFPreview.jpeg) else { return nil }
+        let img = CIImage(data: data, options: [.applyOrientationProperty: true])
+        originals[photo.id] = img
+        return img
     }
 
     // MARK: The stand-in "film simulations"

@@ -56,16 +56,20 @@ final class DevelopSession {
     /// Bumped whenever a record changes, so views re-read the store.
     private(set) var reviewRevision = 0
 
-    let reviews = ReviewStore()
+    let store = LibraryStore()
     let importer = ImportController()
     let sender = SendController()
     private let queue = JobQueue()
+    /// Moves a file to the Trash and says where it went.
+    private(set) var trash: (URL) throws -> URL? = { _ in nil }
+    var makeSimulator: @MainActor () -> any DevelopEngine = { SimulatedEngine() }
     private var cache: [String: NSImage] = [:]
     private var cacheOrder: [String] = []
     private var debounce: Task<Void, Never>?
 
     init() {
         queue.onChange = { [weak self] in self?.fullPending = self?.queue.fullPending ?? 0 }
+        store.onProblem = { [weak self] in self?.banner = $0 }
     }
 
     // MARK: Library
@@ -74,9 +78,13 @@ final class DevelopSession {
     func open(_ folder: URL) {
         root = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        reviews.forget()
+        trash = AppConfig.trash(for: folder)
+        store.open(AppConfig.supportFolder(for: folder))
+        store.absorb(folder, trash: trash)
         Thumbnails.shared.reset()
         photos = PhotoScanner.scan(folder)
+        // Only a folder that can be read says anything about which photos are gone.
+        if (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil { store.reconcile(with: photos) }
         cache = [:]
         cacheOrder = []
         reviewRevision += 1
@@ -95,13 +103,13 @@ final class DevelopSession {
     func photos(on day: String) -> [Photo] { day == Self.allPhotos ? photos : photos.filter { $0.dayName == day } }
     var dayPhotos: [Photo] { day.map(photos(on:)) ?? [] }
 
-    func dayHasWork(_ d: String) -> Bool { _ = reviewRevision; return photos(on: d).contains { reviews.status(of: $0) != .sent } }
-    func undecided(on d: String) -> Int { _ = reviewRevision; return photos(on: d).filter { reviews.status(of: $0) == .pending }.count }
-    func isSent(_ d: String) -> Bool { _ = reviewRevision; return !photos(on: d).isEmpty && photos(on: d).allSatisfy { reviews.status(of: $0) == .sent } }
+    func dayHasWork(_ d: String) -> Bool { _ = reviewRevision; return photos(on: d).contains { store.status(of: $0) != .sent } }
+    func undecided(on d: String) -> Int { _ = reviewRevision; return photos(on: d).filter { store.status(of: $0) == .pending }.count }
+    func isSent(_ d: String) -> Bool { _ = reviewRevision; return !photos(on: d).isEmpty && photos(on: d).allSatisfy { store.status(of: $0) == .sent } }
 
     private func dayChanged() {
         let list = dayPhotos
-        let pending = list.filter { reviews.status(of: $0) == .pending }
+        let pending = list.filter { store.status(of: $0) == .pending }
         currentID = (pending.first { $0.raf != nil } ?? pending.first ?? list.first)?.id
         comparing = false
         refreshPreview()
@@ -109,8 +117,8 @@ final class DevelopSession {
 
     var current: Photo? { photos.first { $0.id == currentID } }
 
-    func status(of p: Photo) -> ReviewStatus { _ = reviewRevision; return reviews.status(of: p) }
-    func entry(of p: Photo) -> ReviewEntry? { _ = reviewRevision; return reviews.entry(for: p) }
+    func status(of p: Photo) -> ReviewStatus { _ = reviewRevision; return store.status(of: p) }
+    func entry(of p: Photo) -> PhotoRecord? { _ = reviewRevision; return store.record(for: p) }
 
     func select(_ id: String) {
         guard id != currentID else { return }
@@ -130,7 +138,7 @@ final class DevelopSession {
         let list = dayPhotos
         guard let i = list.firstIndex(where: { $0.id == currentID }) else { return }
         let order = Array(list[(i + 1)...]) + Array(list[..<i])
-        if let next = order.first(where: { reviews.status(of: $0) == .pending }) { select(next.id) } else { refreshPreview() }
+        if let next = order.first(where: { store.status(of: $0) == .pending }) { select(next.id) } else { refreshPreview() }
     }
 
     // MARK: Camera
@@ -148,74 +156,85 @@ final class DevelopSession {
 
     func connect() { connect(preferredEngine) }
 
+    /// Connects once the camera command in progress is done. Ignored during an import, which needs the camera itself,
+    /// and while already connecting.
     func connect(_ choice: EngineChoice) {
+        guard !importer.isBusy, connection != .connecting else { return }
         let old = engine
-        engine = nil
-        looks = [.sooc]
-        connection = .connecting
-        cache = [:]
-        cacheOrder = []
+        letGo(.connecting)
         Task { @MainActor in
-            if old !== cameraEngineStore || choice != .camera { await old?.disconnect() }
-            let e: any DevelopEngine = choice == .camera ? cameraEngine : SimulatedEngine()
-            do {
-                let slots = try await e.connect()
-                engine = e
-                looks = [.sooc] + slots
-                connection = .connected(kind: e.kind)
-                banner = nil
-            } catch {
-                connection = .failed(describe(error))
+            await queue.perform { [self] in
+                if old !== cameraEngineStore || choice != .camera { await old?.disconnect() }
+                let e: any DevelopEngine = choice == .camera ? cameraEngine : makeSimulator()
+                do {
+                    connected(e, try await e.connect())
+                    banner = nil
+                } catch {
+                    connection = .failed(describe(error))
+                }
             }
             refreshPreview()
         }
     }
 
+    private func connected(_ e: any DevelopEngine, _ slots: [Look]) {
+        engine = e
+        looks = [.sooc] + slots
+        connection = .connected(kind: e.kind)
+        cache = [:]
+        cacheOrder = []
+        // Kept photos still waiting for their final JPEG (the app was quit, or the camera was away).
+        renderMissing(on: Self.allPhotos)
+    }
+
+    /// Stops using the camera. Renders still waiting see there's no engine and leave their photos for later.
+    private func letGo(_ state: ConnectionState) {
+        engine = nil
+        looks = [.sooc]
+        connection = state
+        cache = [:]
+        cacheOrder = []
+    }
+
     // MARK: Import (USB CARD READER) → process (USB RAW CONV.)
 
     func startImport() {
-        importer.prepare(root: root ?? AppConfig.libraryRoot, waitForCamera: preferredEngine == .camera)
+        guard !sender.isBusy else { return }
+        importer.prepare(index: store.importIndex(photos: photos), lastImportAt: store.lastImportAt, waitForCamera: preferredEngine == .camera)
     }
 
+    /// Frees the camera for an import, after the render or connection attempt in progress.
     func releaseCamera() async {
-        guard let e = engine, e.kind == "camera" else { return }
-        engine = nil
-        looks = [.sooc]
-        connection = .disconnected
-        await e.disconnect()
-    }
-
-    func tryConnectCamera() async -> Bool {
-        let e = cameraEngine
-        connection = .connecting
-        do {
-            let slots = try await e.connect(timeout: .seconds(5))
-            engine = e
-            looks = [.sooc] + slots
-            connection = .connected(kind: e.kind)
-            cache = [:]
-            cacheOrder = []
-            refreshPreview()
-            return true
-        } catch {
-            connection = .failed(describe(error))
-            return false
+        letGo(.disconnected)
+        await queue.perform { [self] in
+            if connection != .disconnected { letGo(.disconnected) }  // an attempt that was still running got through
+            await cameraEngineStore?.disconnect()
         }
     }
 
-    func reconnectAfterImport(selecting stem: String?) {
-        if engine == nil { connect() }
-        focusOnImported(stem)
+    func tryConnectCamera() async -> Bool {
+        connection = .connecting
+        let ok = await queue.perform { [self] () -> Bool in
+            let e = cameraEngine
+            do {
+                connected(e, try await e.connect(timeout: .seconds(5)))
+                return true
+            } catch {
+                connection = .failed(describe(error))
+                return false
+            }
+        }
+        if ok { refreshPreview() }
+        return ok
     }
 
-    /// After an import: show the day of the first new photo, on that photo.
-    func focusOnImported(_ stem: String?) {
-        guard let stem, let p = photos.first(where: { $0.stem == stem }) else { return }
+    func focus(on p: Photo?) {
+        guard let p else { return }
         day = p.dayName
         select(p.id)
     }
 
-    // MARK: Look and settings (remembered per photo, in review.json)
+    // MARK: Look and settings (remembered per photo)
 
     var draft: Draft {
         get {
@@ -223,37 +242,50 @@ final class DevelopSession {
             return Draft(slot: Look.slot(forLabel: e.look), adjustments: e.adjustments ?? Adjustments())
         }
         set {
-            guard let p = current, status(of: p) != .sent else { return }
-            let look = looks.first { $0.slot == newValue.slot } ?? .sooc
-            let wasKept = status(of: p) == .kept
-            reviews.update(p) { e in
+            // The look only changes to one the camera has right now. Otherwise the saved one stays, recipe included.
+            let look = newValue.slot == draft.slot ? nil : looks.first { $0.slot == newValue.slot }
+            guard newValue.slot == draft.slot || look != nil else { return }
+            change(look, newValue.adjustments)
+        }
+    }
+
+    private func change(_ look: Look?, _ adjustments: Adjustments) {
+        guard let p = current, status(of: p) != .sent else { return }
+        store.update(p) { e in
+            if let look {
                 e.look = look.label
                 e.lookName = look.slot == 0 ? nil : look.name
-                e.recipe = look.recipe ?? (look.slot == 0 ? nil : e.recipe)
-                e.adjustments = newValue.adjustments.isNeutral ? nil : newValue.adjustments
-                if wasKept { e.output = nil; e.error = nil }
+                e.recipe = look.recipe
             }
-            reviewRevision += 1
-            if wasKept { scheduleFinalRender(p) }
-            refreshPreview()
+            e.adjustments = adjustments.isNeutral ? nil : adjustments
+            e.error = nil
         }
+        reviewRevision += 1
+        if status(of: p) == .kept { finishPhoto(p) }
+        refreshPreview()
     }
 
     /// The real camera needs the RAF; the simulator can work from the JPEG.
     func renderable(_ p: Photo) -> Bool { engine is SimulatedEngine ? (p.jpeg != nil || p.raf != nil) : p.raf != nil }
     var isLocked: Bool { current.map { status(of: $0) == .sent } ?? true }
 
-    var currentLook: Look { looks.first { $0.slot == draft.slot } ?? .sooc }
+    /// The photo's look as saved with it, so it's right without a camera and after a slot on the camera has changed.
+    var currentLook: Look {
+        guard let e = current.flatMap(entry(of:)), case let slot = Look.slot(forLabel: e.look), slot != 0 else { return .sooc }
+        return Look(slot: slot, name: e.lookName ?? e.look, recipe: e.recipe)
+    }
 
     func pick(slot: Int) {
-        guard !isLocked, looks.contains(where: { $0.slot == slot }) else { return }
+        guard !isLocked, let look = looks.first(where: { $0.slot == slot }) else { return }
         guard slot == 0 || current.map(renderable) == true else {
             previewError = current.map { EngineError.noRAF($0.stem).errorDescription ?? "" }
             return
         }
-        var d = draft
-        d.slot = slot
-        draft = d
+        guard slot == 0 || look.recipe != nil else {
+            previewError = "\(look.label) uses a setting Cassini can't read yet, so it can't be rendered faithfully."
+            return
+        }
+        change(look, draft.adjustments)
     }
 
     func nudgeExposure(_ steps: Int) {
@@ -263,97 +295,105 @@ final class DevelopSession {
         draft = d
     }
 
+    /// R: back to the look itself.
     func resetAdjustments() {
-        var d = draft
-        d.adjustments = Adjustments()
-        draft = d
+        guard !isLocked, engine != nil else { return }
+        change(nil, Adjustments())
     }
 
     /// What you see is just the camera JPEG (no render needed).
-    var isSOOC: Bool { draft.slot == 0 && draft.adjustments.isNeutral }
+    var isSOOC: Bool { current.map { finish(of: $0).isAsShot } ?? true }
+
+    private func finish(of p: Photo) -> Finish { store.record(for: p)?.finish ?? .asShot }
+
+    /// The JPEG in the day's folder is the final one: made with exactly the photo's current look and settings.
+    func isFinished(_ p: Photo) -> Bool {
+        guard FileManager.default.fileExists(atPath: p.jpegURL.path) else { return false }
+        return (store.record(for: p)?.rendered ?? .asShot) == finish(of: p)
+    }
 
     // MARK: Preview
 
-    private func cacheKey(_ p: Photo, _ d: Draft) -> String { "\(p.id)|\(d.slot)|\(d.adjustments.hashValue)|\(engineKind ?? "")" }
+    private func cacheKey(_ p: Photo) -> String { "\(p.id)|\(finish(of: p).hashValue)|\(engineKind ?? "")" }
 
     func refreshPreview() {
         debounce?.cancel()
         previewError = nil
         guard let p = current else { preview = nil; isRendering = false; return }
-        let d = draft
-        // A sent photo shows its final JPEG; "As shot" shows the camera JPEG; both need no camera.
-        if status(of: p) == .sent || d.slot == 0 && d.adjustments.isNeutral || engine == nil || !renderable(p) {
-            preview = Self.loadJPEG(p)
-            previewIsRender = false
-            isRendering = false
+        // The JPEG on disk is the finished render: show it, with or without a camera.
+        let hasRender = store.record(for: p)?.rendered != nil
+        if status(of: p) == .sent || hasRender && isFinished(p) {
+            show(p.jpeg.flatMap(NSImage.init(contentsOf:)), isRender: hasRender)
             return
         }
-        let key = cacheKey(p, d)
-        if let img = cache[key] {
-            preview = img
-            previewIsRender = true
-            isRendering = false
-            return
-        }
-        if preview == nil { preview = Self.loadJPEG(p); previewIsRender = false }
+        // "As shot" is the camera's JPEG; without a camera there's nothing better to show either.
+        if finish(of: p).isAsShot || engine == nil || !renderable(p) { show(original(p), isRender: false); return }
+        let key = cacheKey(p)
+        if let img = cache[key] { show(img, isRender: true); return }
+        if preview == nil { preview = original(p); previewIsRender = false }
         isRendering = true
         debounce = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled, let self else { return }
-            self.queue.enqueue(.preview) { [weak self] in await self?.renderPreview(p, d, key) }
+            self.queue.enqueue(.preview) { [weak self] in await self?.renderPreview(p, key) }
         }
     }
 
-    private func renderPreview(_ p: Photo, _ d: Draft, _ key: String) async {
-        guard let engine, cache[key] == nil else { if currentID == p.id { refreshPreview() }; return }
-        let look = looks.first { $0.slot == d.slot } ?? .sooc
+    private func show(_ image: NSImage?, isRender: Bool) {
+        preview = image
+        previewIsRender = isRender
+        isRendering = false
+    }
+
+    private func renderPreview(_ p: Photo, _ key: String) async {
+        // Moved on, or changed again: a newer request follows.
+        guard currentID == p.id, cacheKey(p) == key else { return }
+        guard let engine, cache[key] == nil else { refreshPreview(); return }
         do {
-            let data = try await engine.render(p, settings: look.renderSettings(d.adjustments), full: false)
+            let data = try await engine.render(p, settings: finish(of: p).renderSettings, full: false)
             guard let img = NSImage(data: data) else { throw EngineError.unreadable(p.stem) }
-            store(img, key)
+            remember(img, key)
         } catch {
-            if currentID == p.id, cacheKey(p, draft) == key { previewError = describe(error); isRendering = false }
-            if isWedge(error) { wedged() }
+            if currentID == p.id, cacheKey(p) == key { previewError = describe(error); isRendering = false }
+            cameraFailed(error)
             return
         }
-        if currentID == p.id, cacheKey(p, draft) == key {
-            preview = cache[key]
-            previewIsRender = true
-            isRendering = false
-        }
+        if currentID == p.id, cacheKey(p) == key, let img = cache[key] { show(img, isRender: true) }
     }
 
-    private func store(_ img: NSImage, _ key: String) {
+    private func remember(_ img: NSImage, _ key: String) {
         cache[key] = img
         cacheOrder.append(key)
         if cacheOrder.count > 80 { cache[cacheOrder.removeFirst()] = nil }
     }
 
-    static func loadJPEG(_ p: Photo) -> NSImage? {
-        if let j = p.jpeg { return NSImage(contentsOf: j) }
-        if let r = p.raf, let d = try? Data(contentsOf: r), let jpg = RAFHeader.embeddedJPEG(d) { return NSImage(data: jpg) }
-        return nil
+    /// The photo as the camera made it. Once a render has taken the JPEG's place, that's the preview inside the RAF.
+    func original(_ p: Photo) -> NSImage? {
+        let e = store.record(for: p)
+        if e?.rendered == nil, let j = p.jpeg { return NSImage(contentsOf: j) }
+        if let r = p.raf, let jpg = RAFPreview.jpeg(r) { return NSImage(data: jpg) }
+        return e?.originalInTrash.flatMap(NSImage.init(contentsOfFile:))
     }
 
     // MARK: Decisions
 
-    /// ⏎ Keep. With a look, the camera renders the full-size final JPEG in the background (developed/<same name>.JPG).
+    /// ⏎ Keep. With a look, the camera renders the full-size final JPEG in the background, in place of the camera's.
     func keep() {
         guard let p = current, !isLocked else { return }
-        if !isSOOC && engine == nil { banner = "Connect the camera to render this look, or pick As shot (0) to keep the camera JPEG."; return }
-        if isSOOC && p.jpeg == nil { banner = "\(p.stem) has no camera JPEG; pick a look so the camera can render one."; return }
-        reviews.update(p) { e in e.status = .kept; e.decidedAt = ReviewStore.now(); e.output = nil; e.error = nil }
+        if !isSOOC && p.raf == nil && !renderable(p) { banner = "\(p.stem) has no RAF, so only As shot (0) can be kept."; return }
+        store.update(p) { e in e.status = .kept; e.decidedAt = Stamp.now(); e.error = nil }
         reviewRevision += 1
-        if !isSOOC { scheduleFinalRender(p) }
+        finishPhoto(p)
         let label = isSOOC ? "as shot" : currentLook.name + (draft.adjustments.exposure == 0 ? "" : " " + EV.label(draft.adjustments.exposure))
-        flash(Toast(text: "\(p.stem) kept · \(label)", icon: "checkmark.circle.fill", tint: .kept))
+        let later = engine == nil && !isFinished(p) ? " · renders when the camera is connected" : ""
+        flash(Toast(text: "\(p.stem) kept · \(label)\(later)", icon: "checkmark.circle.fill", tint: .kept))
         advance()
     }
 
     /// X Reject: moved to the Trash when the day is sent to Photos (not before).
     func reject() {
         guard let p = current, !isLocked else { return }
-        reviews.update(p) { e in e.status = .rejected; e.decidedAt = ReviewStore.now() }
+        store.update(p) { e in e.status = .rejected; e.decidedAt = Stamp.now() }
         reviewRevision += 1
         flash(Toast(text: "\(p.stem) rejected", icon: "xmark.circle.fill", tint: .rejected))
         advance()
@@ -362,53 +402,111 @@ final class DevelopSession {
     /// U: back to undecided. Look and settings stay.
     func undoDecision() {
         guard let p = current, !isLocked else { return }
-        reviews.update(p) { e in e.status = .pending; e.decidedAt = nil }
+        store.update(p) { e in e.status = .pending; e.decidedAt = nil }
         reviewRevision += 1
         refreshPreview()
     }
 
-    /// Renders the kept photo's final full-size JPEG on the camera, named exactly like its RAF.
-    private func scheduleFinalRender(_ p: Photo) {
-        guard let engine, let e = reviews.entry(for: p) else { return }
-        let slot = Look.slot(forLabel: e.look)
-        if slot == 0 && (e.adjustments ?? Adjustments()).isNeutral { return }
-        let look = looks.first { $0.slot == slot } ?? Look(slot: slot, name: e.lookName ?? e.look, recipe: e.recipe)
-        let settings = look.renderSettings(e.adjustments ?? Adjustments())
-        queue.enqueue(.full) { [weak self] in await self?.renderFinal(p, settings, engine) }
+    /// Makes the JPEG in the day's folder match the photo's look and settings, if it doesn't already.
+    private func finishPhoto(_ p: Photo) {
+        guard !isFinished(p) else { return }
+        if finish(of: p).isAsShot, restoreOriginal(p) { return }
+        guard engine != nil else { return }  // rendered when the camera is back
+        queue.enqueue(.full) { [weak self] in await self?.renderFinal(p) }
     }
 
-    private func renderFinal(_ p: Photo, _ settings: RenderSettings, _ engine: any DevelopEngine) async {
-        // Skip if the photo changed since this job was queued (a newer job will follow).
-        guard let e = reviews.entry(for: p), e.status == .kept, e.output == nil else { return }
+    private func renderFinal(_ p: Photo) async {
+        // Read everything now, not when this was queued: the photo or the camera may have changed since.
+        guard let engine, store.status(of: p) == .kept, !isFinished(p) else { return }
+        let finish = finish(of: p)
         do {
-            let data = try await engine.render(p, settings: settings, full: true)
-            try FileManager.default.createDirectory(at: p.developedFolder, withIntermediateDirectories: true)
-            try data.write(to: p.finalRenderURL, options: .atomic)
-            reviews.update(p) { $0.output = "developed/\(p.finalRenderURL.lastPathComponent)"; $0.error = nil }
+            let data = try await engine.render(p, settings: finish.renderSettings, full: true)
+            // Changed or undone while the camera was working: this render is out of date, and a newer one is queued.
+            guard store.status(of: p) == .kept, self.finish(of: p) == finish else { return }
+            try place(data, finish, p)
         } catch {
-            reviews.update(p) { $0.error = describe(error) }
+            store.update(p) { $0.error = describe(error) }
             banner = "\(p.stem): render failed — \(describe(error))"
-            if isWedge(error) { wedged() }
+            cameraFailed(error)
         }
         reviewRevision += 1
+        if currentID == p.id { refreshPreview() }
     }
 
-    /// Waits until every queued full-size render has finished (used before sending to Photos).
-    func waitForRenders() async {
-        while fullPending > 0 { try? await Task.sleep(for: .milliseconds(200)) }
+    /// Puts a render in place of the photo's JPEG, under the same name. The camera's own JPEG goes to the Trash the
+    /// first time; an earlier render is simply replaced.
+    private func place(_ data: Data, _ finish: Finish, _ p: Photo) throws {
+        guard data.starts(with: [0xFF, 0xD8]) else { throw EngineError.unreadable(p.stem) }
+        let fm = FileManager.default
+        let staged = p.folder.appendingPathComponent(".\(p.stem).render.jpg")
+        try data.write(to: staged, options: .atomic)
+        do {
+            var inTrash: URL?
+            if fm.fileExists(atPath: p.jpegURL.path) {
+                if store.record(for: p)?.rendered == nil {
+                    inTrash = try trash(p.jpegURL)
+                } else {
+                    try fm.removeItem(at: p.jpegURL)
+                }
+            }
+            try fm.moveItem(at: staged, to: p.jpegURL)
+            store.update(p) { e in
+                e.rendered = finish
+                e.error = nil
+                e.jpeg = true
+                if let inTrash { e.originalInTrash = inTrash.path }
+            }
+        } catch {
+            try? fm.removeItem(at: staged)
+            throw error
+        }
+        jpegChanged(p)
     }
 
-    /// Kept photos whose final render is missing (e.g. kept while the camera was away): queue them again.
+    /// Back to "As shot" after a render took the JPEG's place: put the camera's JPEG back from the Trash. False when it
+    /// isn't there any more; the camera then renders the shot as it recorded it.
+    private func restoreOriginal(_ p: Photo) -> Bool {
+        let fm = FileManager.default
+        guard let e = store.record(for: p), e.rendered != nil, let path = e.originalInTrash, fm.isReadableFile(atPath: path) else { return false }
+        let staged = p.folder.appendingPathComponent(".\(p.stem).original.jpg")
+        do {
+            try fm.moveItem(atPath: path, toPath: staged.path)
+            _ = try fm.replaceItemAt(p.jpegURL, withItemAt: staged)
+        } catch {
+            // Back where it was, so nothing is lost.
+            if fm.fileExists(atPath: staged.path) { try? fm.moveItem(atPath: staged.path, toPath: path) }
+            return false
+        }
+        store.update(p) { e in e.rendered = nil; e.originalInTrash = nil; e.error = nil }
+        jpegChanged(p)
+        reviewRevision += 1
+        return true
+    }
+
+    private func jpegChanged(_ p: Photo) {
+        if p.jpeg == nil, let i = photos.firstIndex(where: { $0.id == p.id }) {
+            photos[i] = Photo(id: p.id, stem: p.stem, folder: p.folder, jpeg: p.jpegURL, raf: p.raf, captured: p.captured)
+        }
+        Thumbnails.shared.refresh(p)
+    }
+
+    /// Kept photos whose final JPEG is still to be made: queue them.
     func renderMissing(on d: String) {
-        for p in photos(on: d) {
-            guard let e = reviews.entry(for: p), e.status == .kept, e.output == nil else { continue }
-            scheduleFinalRender(p)
+        for p in photos(on: d) where store.status(of: p) == .kept { finishPhoto(p) }
+    }
+
+    private func cameraFailed(_ error: any Error) {
+        if isWedge(error) {
+            letGo(.failed("The camera stopped answering. Switch it OFF, wait 3 s, switch it ON, then reconnect."))
+        } else if isDisconnect(error) {
+            letGo(.failed(describe(error)))
         }
     }
 
-    private func wedged() {
-        connection = .failed("The camera stopped answering. Switch it OFF, wait 3 s, switch it ON, then reconnect.")
-        engine = nil
+    /// Selects the photo's JPEG in a Finder window; its RAF sits right next to it.
+    func showInFinder(_ p: Photo) {
+        guard let file = p.jpeg ?? p.raf else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
     }
 
     // MARK: Status
@@ -434,7 +532,7 @@ final class DevelopSession {
         _ = reviewRevision
         var t = Tally()
         for p in photos(on: d) {
-            switch reviews.status(of: p) {
+            switch store.status(of: p) {
             case .kept: t.kept += 1
             case .rejected: t.rejected += 1
             case .pending: t.pending += 1

@@ -6,6 +6,30 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+### Added
+- Right-click a photo in the strip › **Show in Finder**.
+- Import shows time left, and says so when it was cut short or a file didn't arrive, with **Continue Import**. Photos on
+  the card from before the last import that aren't in Cassini are counted and offered.
+
+### Changed
+- Keeping a photo with a look replaces the camera's JPEG in the day's folder with the final one right away. The
+  `developed` folder is gone. The camera's JPEG moves to the Trash, and is put back when you return to As shot.
+- `manifest.json` and `review.json` moved out of your photo folders to `~/Library/Application Support/Cassini`. Existing
+  ones are taken over the first time you open this version (don't go back to 0.1.0 afterwards: it won't see them).
+  Records of removed photos are cleaned up after 30 days.
+- Import recognises photos by their RAF and capture time instead of file name alone, so photos still arrive after the
+  camera's counter starts over. Counts are photos, not files.
+
+### Fixed
+- Changing a photo while its final JPEG was rendering could send the outdated version to Photos.
+- Pressing R without a camera connected lost the photo's look.
+- A kept photo rendered later now uses the recipe you picked, even if that slot on the camera has changed since.
+- An import that was cut short could leave older photos on the card without telling you.
+- A photo could be added to Photos twice if Cassini stopped right after adding it. Quitting now waits for a send.
+- Reconnecting or importing no longer overlaps with a render in progress, which could make the camera stop answering.
+  An unplugged camera is noticed at the next render instead of showing as connected.
+- Changes that can't be saved are reported, and a damaged record is set aside instead of overwritten.
+
 ## [0.1.0] - 2026-12-03
 
 The first version: import Fujifilm X100VI photos over USB and process them one by one with the C1–C7 recipes on the

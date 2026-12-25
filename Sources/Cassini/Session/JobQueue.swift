@@ -1,5 +1,6 @@
-// One camera command at a time, most urgent first. The X100VI wedges when RAW-conversion commands overlap, so every
-// engine call in the app goes through here.
+// One camera command at a time, most urgent first. The X100VI wedges when commands overlap, so everything the app asks
+// of the camera goes through here.
+//   .control  connecting and letting go of the camera
 //   .preview  the photo you're looking at (only the newest request is kept)
 //   .full     kept photos being rendered full-size in the background
 import Foundation
@@ -7,7 +8,7 @@ import Foundation
 @MainActor
 final class JobQueue {
     enum Priority: Int, Comparable {
-        case preview = 0, full = 1
+        case control = 0, preview, full
         static func < (a: Priority, b: Priority) -> Bool { a.rawValue < b.rawValue }
     }
 
@@ -28,6 +29,13 @@ final class JobQueue {
         jobs.append(Job(priority: priority, run: run))
         onChange?()
         pump()
+    }
+
+    /// Runs `body` as soon as the job in progress is done, before anything else waiting, and returns its result.
+    func perform<T: Sendable>(_ body: @escaping @MainActor () async -> T) async -> T {
+        await withCheckedContinuation { cont in
+            enqueue(.control) { cont.resume(returning: await body()) }
+        }
     }
 
     private func pump() {
