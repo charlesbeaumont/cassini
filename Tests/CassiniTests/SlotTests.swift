@@ -231,6 +231,8 @@ struct SlotTests {
         func simple(_ r: Recipe) -> CameraRecipe { CameraRecipe(recipe: r) }
         var all = FilmSimulation.allCases.map { simple(Recipe(name: $0.rawValue, filmSim: $0, wbShiftR: 3)) }
         all += WhiteBalance.allCases.map { simple(Recipe(name: "WB", filmSim: .provia, whiteBalance: $0, kelvin: $0 == .kelvin ? 4300 : 0, wbShiftR: -9, wbShiftB: 9)) }
+        all += [CameraRecipe(recipe: Recipe(name: "White", filmSim: .classicNeg, wbShiftR: 2, wbShiftB: -2), extras: RecipeExtras(whitePriority: true)),
+                simple(Recipe(name: "Auto", filmSim: .classicNeg))]
         all += Grain.allCases.map { simple(Recipe(name: "Grain", filmSim: .provia, grain: $0)) }
         all += (-4...4).map { simple(Recipe(name: "Steps", filmSim: .provia, dynamicRange: .dr200, highlight: Double($0) / 2, shadow: Double($0 + 4) / 2, color: $0, sharpness: $0, noiseReduction: $0, clarity: $0)) }
         all += Effect.allCases.map { CameraRecipe(recipe: Recipe(name: "Skin", filmSim: .astia, colorChrome: $0, colorChromeFxBlue: $0), extras: RecipeExtras(smoothSkin: $0)) }

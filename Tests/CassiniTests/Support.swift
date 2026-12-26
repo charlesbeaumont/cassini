@@ -80,6 +80,7 @@ actor FakeEngine: DevelopEngine {
     nonisolated let kind = "fake"
     var recipes: [Recipe?]
     private(set) var full: [RenderSettings] = []
+    private(set) var previews: [(photo: String, settings: RenderSettings)] = []
     private(set) var overlapped = false
     private var busy = false
     var delay: Duration
@@ -103,7 +104,7 @@ actor FakeEngine: DevelopEngine {
     func render(_ photo: Photo, settings: RenderSettings, full isFull: Bool) async throws -> Data {
         await command()
         if let failure { throw failure }
-        if isFull { full.append(settings) }
+        if isFull { full.append(settings) } else { previews.append((photo.id, settings)) }
         return Pixel.jpeg(isFull ? UInt8(full.count) : 90)
     }
     func disconnect() async { await command() }

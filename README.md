@@ -62,6 +62,10 @@ make icon        # redraw the icon from Scripts/icon-star.swift
 4. **All Photos** (top of the sidebar) shows every day in one strip. Its **Send to Photos** sends everything that's
    decided and leaves undecided photos for later.
 
+**All · To Decide · Kept · Rejected** under the strip shows only those photos, for example to go through what you're keeping
+once more before you send it. In Kept, `⏎` goes to the next kept photo and `X` takes one out. Another day starts with All again.
+Photos already in Photos are only under All.
+
 **Recipes** (in the sidebar): choose C1–C7 on the camera or one of your own, and change any setting from its menu: film
 simulation, grain, color chrome, smooth skin, tones, white balance, tint, detail and the name. **+** (`⌘N`) makes a new one,
 **Copy to My Recipes** and **Duplicate** start from an existing one. Changes stay marked **Edited** until you save or upload (`⌘S`) or
@@ -71,6 +75,11 @@ your own or as changes to the slot; exposure stays with the photo.
 The settings are in the order recipe sites use, so you can go down the page while copying one over. Links to three of those
 sites are under the list. Your own recipes can also note the exposure compensation and ISO they're meant for: reminders shown
 with the photo, not applied, and not stored in a camera slot. For a recipe with DR Auto, pick a fixed dynamic range.
+
+**Preview** (right side of the Recipes page): the recipe you're editing, on three random photos from your library. Every change
+is rendered by the camera, about 1.5 seconds for the first photo and a few more for the others. **Shuffle** picks other photos;
+choosing another recipe shows that one on the same photos. Nothing is saved to the photos. Rejected photos and photos without
+a RAF aren't used. The button at the top right hides it.
 
 **Uploading to the camera**: with the camera in RAW CONV. mode, change one of C1–C7 and click **Upload**, or put one of your
 own in a slot with **Upload to**. A small window asks once, and it's done. Cassini tells you if the camera took a
@@ -90,9 +99,10 @@ View › Appearance switches between Dark (the default), Light and Match System.
 | hold `Space` | Compare with the camera's version |
 | `⏎` | Keep |
 | `X` | Reject (moved to the Trash only when the day is sent) |
-| `U` | Undo the decision |
+| `U` | Undo: right after a decision, back to that photo as it was; otherwise this photo is undecided again |
 | `R` | Reset exposure and fine settings to the recipe |
 | `↑` `↓` | Previous / next photo |
+| `⌘1`–`⌘4` | Show all, to decide, kept, rejected |
 
 Right-click a photo in the strip and choose **Show in Finder** to get to its files.
 

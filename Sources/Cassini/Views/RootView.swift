@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(DevelopSession.self) private var session
     @AppStorage("showSettingsPanel") private var showPanel = true
+    @AppStorage("showRecipePreview") private var showPreview = true
 
     var body: some View {
         NavigationSplitView {
@@ -20,6 +21,7 @@ struct RootView: View {
                     VStack(spacing: 0) {
                         PreviewPane()
                         FilmstripView().frame(height: 108)
+                        FilterBar()
                     }
                 }
             }
@@ -29,6 +31,13 @@ struct RootView: View {
                 if session.recipeEditor.isShown {
                     ToolbarItem(placement: .primaryAction) {
                         Button { session.recipeEditor.new() } label: { Label("New Recipe", systemImage: "plus") }.help("New recipe · ⌘N")
+                    }
+                    if !session.days.isEmpty {
+                        ToolbarSpacer(.fixed, placement: .primaryAction)
+                        ToolbarItem(placement: .primaryAction) {
+                            Button { showPreview.toggle() } label: { Label("Preview", systemImage: "sidebar.trailing") }
+                                .help(showPreview ? "Hide the preview" : "Show the recipe on some of your photos")
+                        }
                     }
                 } else if !session.days.isEmpty {
                     ToolbarItem(placement: .primaryAction) { SendButton() }
@@ -96,7 +105,7 @@ enum KeyMonitor {
             switch e.charactersIgnoringModifiers?.lowercased() ?? "" {
             case let c where c.count == 1 && "01234567".contains(c): session.pick(slot: Int(c)!)
             case "x": session.reject()
-            case "u": session.undoDecision()
+            case "u": session.undo()
             case "r": session.resetAdjustments()
             case "j": session.step(1)
             case "k": session.step(-1)

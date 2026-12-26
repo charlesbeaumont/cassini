@@ -1,13 +1,27 @@
 import FujiKit
 import SwiftUI
 
-/// The sidebar's Recipes: C1–C7 and your own on the left, every setting of the chosen one on the right.
+/// The sidebar's Recipes: C1–C7 and your own on the left, every setting of the chosen one next to it, and on the right
+/// what it does to some of your photos.
 struct RecipesPage: View {
     @Environment(DevelopSession.self) private var session
+    @AppStorage("showRecipePreview") private var showPreview = true
 
     var body: some View {
+        GeometryReader { g in
+            HStack(spacing: 0) {
+                page
+                if showPreview, !session.days.isEmpty {
+                    Divider()
+                    RecipePreviewPanel().frame(width: RecipePreviewPanel.width(in: g.size))
+                }
+            }
+        }
+    }
+
+    private var page: some View {
         HStack(spacing: 0) {
-            RecipeList().frame(width: 250)
+            RecipeList().frame(width: 230)
             Divider()
             VStack(spacing: 0) {
                 if session.recipeEditor.content != nil {
@@ -126,8 +140,8 @@ private struct RecipeForm: View {
                 }
                 LabeledContent("White Balance") {
                     HStack(spacing: 12) {
-                        choice("White Balance", \.whiteBalance, WhiteBalance.allCases) { $0.rawValue }
-                        if c.whiteBalance == .kelvin {
+                        choice("White Balance", \.whiteBalance, WhiteBalanceSetting.forRecipes) { $0.name }
+                        if c.whiteBalance == .mode(.kelvin) {
                             choice("Color Temperature", \.recipe.kelvin, Array(stride(from: 2500, through: 10000, by: 100))) { "\($0)K" }
                         }
                     }
@@ -259,15 +273,15 @@ private struct Tile<Items: View>: View {
 
     var body: some View {
         Menu { items } label: {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .top) {
                     Text(value).font(.title2.weight(.semibold).monospacedDigit())
-                    Text(title).font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 10).padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
             .contentShape(.rect)
@@ -284,6 +298,7 @@ private struct Tile<Items: View>: View {
 /// The bottom of the page: save, or upload. Uploading asks in a small window and reports right here.
 private struct RecipeButtons: View {
     @Environment(DevelopSession.self) private var session
+    @AppStorage("showRecipePreview") private var showPreview = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -328,7 +343,8 @@ private struct RecipeButtons: View {
             Button("Copy to My Recipes") { editor.duplicate() }
         }
         Spacer(minLength: 8)
-        if message == nil, editor.slot != nil, !session.canSaveToCamera {
+        // The preview says the same.
+        if message == nil, editor.slot != nil, !session.canSaveToCamera, !showPreview || session.days.isEmpty {
             Text("Connect the camera in RAW CONV. mode to upload").font(.callout).foregroundStyle(.secondary).lineLimit(2)
         }
         if editor.isChanged, !editor.isNew { Button("Revert") { editor.revert() } }

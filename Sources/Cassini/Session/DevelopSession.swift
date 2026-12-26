@@ -44,8 +44,11 @@ final class DevelopSession {
     private(set) var root: URL?
     private(set) var photos: [Photo] = []
     /// The day shown (a YYYY-MM-DD folder name).
-    var day: String? { didSet { if day != oldValue { dayChanged() } } }
-    var currentID: String?
+    var day: String? { didSet { if day != oldValue { filter = .all; dayChanged() } } }
+    private(set) var filter = PhotoFilter.all
+    private(set) var currentID: String?
+    /// The last decision, while you're still on the photo it moved you to: U takes it back.
+    @ObservationIgnored private var lastDecision: (id: String, status: ReviewStatus, at: String?)?
 
     // Camera
     private(set) var connection: ConnectionState = .noCamera
@@ -74,6 +77,7 @@ final class DevelopSession {
     let importer = ImportController()
     let sender = SendController()
     @ObservationIgnored private(set) lazy var recipeEditor = RecipeEditor(self)
+    @ObservationIgnored private(set) lazy var recipePreview = RecipePreview(self)
     let slots = SlotController()
     private let queue = JobQueue()
     /// Moves a file to the Trash and says where it went.
@@ -119,15 +123,33 @@ final class DevelopSession {
 
     func photos(on day: String) -> [Photo] { day == Self.allPhotos ? photos : photos.filter { $0.dayName == day } }
     var dayPhotos: [Photo] { day.map(photos(on:)) ?? [] }
+    /// The day's photos the filter lets through: the film strip, and what ↑ and ↓ go through.
+    var shownPhotos: [Photo] { filter == .all ? dayPhotos : dayPhotos.filter { filter.shows(status(of: $0)) } }
+
+    /// Stays on the photo you're looking at when it's still shown.
+    func setFilter(_ f: PhotoFilter) {
+        guard f != filter else { return }
+        filter = f
+        let list = shownPhotos
+        if !list.contains(where: { $0.id == currentID }) { go(to: list.first?.id) }
+        lastDecision = nil
+    }
 
     func dayHasWork(_ d: String) -> Bool { _ = reviewRevision; return photos(on: d).contains { store.status(of: $0) != .sent } }
     func undecided(on d: String) -> Int { _ = reviewRevision; return photos(on: d).filter { store.status(of: $0) == .pending }.count }
     func isSent(_ d: String) -> Bool { _ = reviewRevision; return !photos(on: d).isEmpty && photos(on: d).allSatisfy { store.status(of: $0) == .sent } }
 
     private func dayChanged() {
-        let list = dayPhotos
+        lastDecision = nil
+        if shownPhotos.isEmpty { filter = .all }
+        let list = shownPhotos
+        if filter != .all, list.contains(where: { $0.id == currentID }) { go(to: currentID); return }
         let pending = list.filter { store.status(of: $0) == .pending }
-        currentID = (pending.first { $0.raf != nil } ?? pending.first ?? list.first)?.id
+        go(to: (pending.first { $0.raf != nil } ?? pending.first ?? list.first)?.id)
+    }
+
+    private func go(to id: String?) {
+        currentID = id
         comparing = false
         refreshPreview()
     }
@@ -139,23 +161,28 @@ final class DevelopSession {
 
     func select(_ id: String) {
         guard id != currentID else { return }
-        currentID = id
-        comparing = false
-        refreshPreview()
+        lastDecision = nil
+        go(to: id)
     }
 
     func step(_ delta: Int) {
-        let list = dayPhotos
+        let list = shownPhotos
         guard let i = list.firstIndex(where: { $0.id == currentID }) else { if let f = list.first { select(f.id) }; return }
         select(list[min(max(i + delta, 0), list.count - 1)].id)
     }
 
-    /// The next undecided photo of the day after the current one (wrapping); stays put when everything is decided.
-    private func advance() {
-        let list = dayPhotos
-        guard let i = list.firstIndex(where: { $0.id == currentID }) else { return }
-        let order = Array(list[(i + 1)...]) + Array(list[..<i])
-        if let next = order.first(where: { store.status(of: $0) == .pending }) { select(next.id) } else { refreshPreview() }
+    /// After a decision on `p`. Normally the next undecided photo of the day (wrapping), or stay put when everything is
+    /// decided. While reviewing kept or rejected photos, the next one of those. `list` is what was shown before the decision.
+    private func advance(from p: Photo, in list: [Photo]) {
+        guard let i = list.firstIndex(where: { $0.id == p.id }) else { return }
+        let later = list[(i + 1)...], earlier = list[..<i]
+        let stay = filter.shows(store.status(of: p)) ? p : nil
+        switch filter {
+        case .all, .undecided:
+            go(to: ((Array(later) + earlier).first { store.status(of: $0) == .pending } ?? stay)?.id)
+        case .kept, .rejected:
+            go(to: (later.first ?? stay ?? earlier.last)?.id)
+        }
     }
 
     // MARK: Camera
@@ -293,6 +320,7 @@ final class DevelopSession {
         guard let p else { return }
         recipeEditor.isShown = false
         day = p.dayName
+        if !filter.shows(status(of: p)) { filter = .all }
         select(p.id)
     }
 
@@ -308,6 +336,7 @@ final class DevelopSession {
 
     private func change(_ look: Look?, _ adjustments: Adjustments) {
         guard let p = current, status(of: p) != .sent else { return }
+        lastDecision = nil
         store.update(p) { e in
             if let look {
                 e.look = look.id
@@ -368,6 +397,15 @@ final class DevelopSession {
             return
         }
         change(look, draft.adjustments)
+    }
+
+    /// Runs `body` with the camera, after the photo you're looking at and before final renders of kept photos. Only the
+    /// newest request is kept. Not run without a camera.
+    func whenCameraIsFree(_ body: @escaping @MainActor (any DevelopEngine) async throws -> Void) {
+        queue.enqueue(.sample) { [weak self] in
+            guard let self, let engine else { return }
+            do { try await body(engine) } catch { cameraFailed(error) }
+        }
     }
 
     // MARK: C1–C7 on the camera
@@ -498,30 +536,61 @@ final class DevelopSession {
     func keep() {
         guard let p = current, !isLocked else { return }
         if !isSOOC && p.raf == nil && !renderable(p) { banner = "\(p.stem) has no RAF, so only As shot (0) can be kept."; return }
-        store.update(p) { e in e.status = .kept; e.decidedAt = Stamp.now(); e.error = nil }
-        reviewRevision += 1
+        let shown = shownPhotos
+        decide(p, .kept)
         finishPhoto(p)
         let label = isSOOC ? "as shot" : currentLook.name + (draft.adjustments.exposure == 0 ? "" : " " + EV.label(draft.adjustments.exposure))
         let later = engine == nil && !isFinished(p) ? " · renders when the camera is connected" : ""
         flash(Toast(text: "\(p.stem) kept · \(label)\(later)", icon: "checkmark.circle.fill", tint: .kept))
-        advance()
+        advance(from: p, in: shown)
     }
 
     /// X Reject: moved to the Trash when the day is sent to Photos (not before).
     func reject() {
         guard let p = current, !isLocked else { return }
-        store.update(p) { e in e.status = .rejected; e.decidedAt = Stamp.now() }
-        reviewRevision += 1
+        let shown = shownPhotos
+        decide(p, .rejected)
         flash(Toast(text: "\(p.stem) rejected", icon: "xmark.circle.fill", tint: .rejected))
-        advance()
+        advance(from: p, in: shown)
     }
 
-    /// U: back to undecided. Look and settings stay.
+    private func decide(_ p: Photo, _ status: ReviewStatus) {
+        let before = store.record(for: p)
+        let was = before?.status ?? .pending
+        lastDecision = was == status ? nil : (p.id, was, before?.decidedAt)
+        store.update(p) { e in
+            e.status = status
+            e.decidedAt = Stamp.now()
+            if status == .kept { e.error = nil }
+        }
+        reviewRevision += 1
+    }
+
+    /// U: right after a decision, back to that photo as it was, also when the filter no longer shows it. Otherwise the photo
+    /// you're looking at goes back to undecided.
+    func undo() {
+        guard let last = lastDecision, last.id != currentID, let p = photos.first(where: { $0.id == last.id }), status(of: p) != .sent else {
+            undoDecision()
+            return
+        }
+        lastDecision = nil
+        store.update(p) { e in e.status = last.status; e.decidedAt = last.at }
+        reviewRevision += 1
+        if last.status == .kept { finishPhoto(p) }
+        toast = nil
+        go(to: p.id)
+    }
+
+    /// The photo you're looking at goes back to undecided. Look and settings stay.
     func undoDecision() {
-        guard let p = current, !isLocked else { return }
+        guard let p = current, !isLocked, status(of: p) != .pending else { return }
+        let shown = shownPhotos
+        lastDecision = nil
         store.update(p) { e in e.status = .pending; e.decidedAt = nil }
         reviewRevision += 1
-        refreshPreview()
+        if filter == .all { refreshPreview(); return }
+        flash(Toast(text: "\(p.stem) moved to To Decide", icon: "circle", tint: .undecided))
+        advance(from: p, in: shown)
     }
 
     /// Makes the JPEG in the day's folder match the photo's look and settings, if it doesn't already.
@@ -681,7 +750,7 @@ final class DevelopSession {
 }
 
 struct Toast: Equatable {
-    enum Tint { case kept, rejected, sent }
+    enum Tint { case kept, rejected, undecided, sent }
     let text: String
     let icon: String
     let tint: Tint

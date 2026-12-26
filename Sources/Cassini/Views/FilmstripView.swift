@@ -11,7 +11,7 @@ struct FilmstripView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
-                    ForEach(session.dayPhotos) { p in
+                    ForEach(session.shownPhotos) { p in
                         FilmstripCell(photo: p, selected: p.id == session.currentID, status: session.status(of: p),
                                       look: session.lookLabel(p), day: session.isAllPhotos ? DayFormat.short(p.dayName) : nil)
                             .id(p.id)
@@ -26,7 +26,40 @@ struct FilmstripView: View {
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
             }
+            .onChange(of: session.filter) { if let id = session.currentID { proxy.scrollTo(id, anchor: .center) } }
         }
+    }
+}
+
+/// Under the strip, quiet: all of the day's photos, or only the ones still to decide, kept or rejected. No glass here:
+/// that's for what floats over the photo, and for Keep and Reject.
+struct FilterBar: View {
+    @Environment(DevelopSession.self) private var session
+
+    var body: some View {
+        if let day = session.day, case let t = session.tally(day), t.pending + t.kept + t.rejected > 0 {
+            HStack(spacing: 2) {
+                item(.all, nil)
+                item(.undecided, t.pending)
+                item(.kept, t.kept)
+                item(.rejected, t.rejected)
+                Spacer(minLength: 0)
+            }
+            .buttonStyle(.accessoryBar)
+            .buttonBorderShape(.capsule)
+            .padding(.horizontal, 15)  // the text lines up with the first thumbnail
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func item(_ f: PhotoFilter, _ count: Int?) -> some View {
+        Toggle(isOn: Binding(get: { session.filter == f }, set: { _ in session.setFilter(f) })) {
+            HStack(spacing: 4) {
+                Text(f.title)
+                if let count, count > 0 { Text("\(count)").monospacedDigit().opacity(0.6) }
+            }
+        }
+        .toggleStyle(.button)
     }
 }
 

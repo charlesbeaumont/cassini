@@ -1,4 +1,4 @@
-// A recipe with every setting a C1–C7 slot holds. FujiKit's Recipe leaves out four of them; those are the extras here.
+// A recipe with every setting a C1–C7 slot holds. FujiKit's Recipe leaves out some of them; those are the extras here.
 import FujiKit
 import Foundation
 
@@ -9,6 +9,8 @@ struct RecipeExtras: Codable, Hashable, Sendable {
     /// Black-and-white tint, −18…+18. Only for black-and-white film simulations.
     var monoWarmCool = 0
     var monoMagentaGreen = 0
+    /// The recipe's Auto is Auto White Priority. True or nil, so records from before it existed still load and compare equal.
+    var whitePriority: Bool?
 }
 
 struct CameraRecipe: Codable, Hashable, Sendable {
@@ -38,12 +40,23 @@ struct CameraRecipe: Codable, Hashable, Sendable {
     var name: String { get { recipe.name } set { recipe.name = newValue } }
 
     /// Kelvin only counts with that white balance.
-    var whiteBalance: WhiteBalance {
-        get { recipe.whiteBalance }
+    var whiteBalance: WhiteBalanceSetting {
+        get { recipe.whiteBalance(extras) }
         set {
-            recipe.whiteBalance = newValue
-            recipe.kelvin = newValue == .kelvin ? (recipe.kelvin == 0 ? 5500 : recipe.kelvin) : 0
+            switch newValue {
+            case .asShot: return  // a recipe has a white balance of its own
+            case .mode(let m): recipe.whiteBalance = m
+            case .whitePriority: recipe.whiteBalance = .auto
+            }
+            extras.whitePriority = newValue == .whitePriority ? true : nil
+            recipe.kelvin = newValue == .mode(.kelvin) ? (recipe.kelvin == 0 ? 5500 : recipe.kelvin) : 0
         }
+    }
+}
+
+extension Recipe {
+    func whiteBalance(_ extras: RecipeExtras?) -> WhiteBalanceSetting {
+        whiteBalance == .auto && extras?.whitePriority == true ? .whitePriority : .mode(whiteBalance)
     }
 }
 
@@ -61,13 +74,14 @@ extension SlotSnapshot {
     /// What the slot holds, or nil when it uses something Cassini can't show faithfully, such as DR Auto.
     var content: CameraRecipe? {
         guard (0...2).contains(dRangePriority), let skin = Effect(level: values.smoothSkin) else { return nil }
-        var s = self
+        let whitePriority = values.whiteBalance == WhiteBalanceSetting.whitePriorityCode
+        var v = values
         // With D Range Priority on, the camera reports no dynamic range of its own.
-        if dRangePriority != 0, values.dynamicRange == 0 {
-            s = SlotSnapshot(slot: slot, name: name, rawProps: rawProps.map { $0.id == FujiProp.dynamicRange ? RawProp(id: $0.id, bytes: PTPPack.u16(100)) : $0 })
-        }
-        guard let r = s.recipe else { return nil }
+        if dRangePriority != 0, v.dynamicRange == 0 { v.dynamicRange = 1 }
+        if whitePriority { v.whiteBalance = WhiteBalance.auto.code }
+        guard let r = Recipe(name: name, values: v) else { return nil }
         return CameraRecipe(recipe: r, extras: RecipeExtras(smoothSkin: skin, dRangePriority: dRangePriority,
-                                                            monoWarmCool: Int(values.monoWC), monoMagentaGreen: Int(values.monoMG)))
+                                                            monoWarmCool: Int(values.monoWC), monoMagentaGreen: Int(values.monoMG),
+                                                            whitePriority: whitePriority ? true : nil))
     }
 }

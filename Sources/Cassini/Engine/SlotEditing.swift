@@ -52,7 +52,7 @@ extension SlotSnapshot {
         }
         out += [
             SlotLine(label: "Smooth Skin", value: f.smoothSkin),
-            SlotLine(label: "White Balance", value: f.kelvin.map { "\($0)K" } ?? f.whiteBalance),
+            SlotLine(label: "White Balance", value: f.kelvin.map { "\($0)K" } ?? WhiteBalanceSetting(code: values.whiteBalance)?.name ?? f.whiteBalance),
             SlotLine(label: "WB Shift", value: "R\(n(Double(f.wbShiftR))) B\(n(Double(f.wbShiftB)))"),
             SlotLine(label: "D Range Priority", value: [0: "Off", 1: "Weak", 2: "Strong"][dRangePriority] ?? "Auto"),
         ]
@@ -78,6 +78,7 @@ extension SlotSnapshot {
         }
         var v = PresetValues(recipe: new.recipe)
         v.smoothSkin = new.extras.smoothSkin.level
+        if new.whiteBalance == .whitePriority { v.whiteBalance = WhiteBalanceSetting.whitePriorityCode }
         for w in SlotEncoder.writes(for: v, base: rawProps) { set(w.propID, w.bytes) }
         set(FujiProp.dRangePriority, PTPPack.u16(new.extras.dRangePriority))
         if new.recipe.filmSim.isMonochrome {

@@ -116,10 +116,46 @@ struct RecipeTests {
 
     @Test func kelvinGoesWithItsWhiteBalance() {
         var c = mine
-        c.whiteBalance = .kelvin
+        c.whiteBalance = .mode(.kelvin)
         #expect(c.recipe.kelvin == 5500)
-        c.whiteBalance = .shade
+        c.whiteBalance = .mode(.shade)
         #expect(c.recipe.kelvin == 0)
+    }
+
+    /// FujiKit has no name for Auto White Priority, so its code has to reach the camera's RAW conversion unchanged.
+    @Test func autoWhitePriorityReachesTheRender() throws {
+        var c = mine
+        c.whiteBalance = .mode(.kelvin)
+        c.whiteBalance = .whitePriority
+        #expect(c.whiteBalance == .whitePriority && c.recipe.kelvin == 0)
+        let base = try D185Profile(Data([29, 0, 0]) + Data(count: 29 * 4 + 1))
+        func mode(_ look: Look, _ adj: Adjustments = .none) throws -> Int32 {
+            try D185Patch.apply(look.renderSettings(adj), to: base, layout: .full).profile[D185Layout.full.whiteBalance]
+        }
+        let white = Look(source: .slot(5), name: "White", recipe: c.recipe, extras: c.extras)
+        #expect(try mode(white) == 0x8020)
+        #expect(try mode(white, Adjustments(whiteBalance: .mode(.auto))) == 2)
+        #expect(try mode(white, Adjustments(whiteBalance: .mode(.kelvin), kelvin: 4000)) == 0x8007)
+        #expect(white.renderSettings(Adjustments(whiteBalance: .asShot)).raw == nil)
+        c.whiteBalance = .mode(.auto)
+        let auto = Look(source: .slot(5), name: "Auto", recipe: c.recipe, extras: c.extras)
+        #expect(c.extras == mine.extras)
+        #expect(try mode(auto) == 2)
+        #expect(try mode(auto, Adjustments(whiteBalance: .whitePriority)) == 0x8020)
+        #expect(auto.asRecipe(Adjustments(whiteBalance: .whitePriority))?.content.whiteBalance == .whitePriority)
+        #expect(white.asRecipe(Adjustments(whiteBalance: .mode(.shade)))?.content.whiteBalance == .mode(.shade))
+    }
+
+    /// Records name white balances as they did before Auto White Priority was added.
+    @Test func whiteBalancesAreSavedByName() throws {
+        for wb in WhiteBalanceSetting.forRecipes + [.asShot] {
+            let data = try JSONEncoder().encode(Adjustments(whiteBalance: wb))
+            #expect(try JSONDecoder().decode(Adjustments.self, from: data).whiteBalance == wb)
+        }
+        for (name, wb) in [("As Shot", WhiteBalanceSetting.asShot), ("Auto Ambience", .mode(.autoAmbience)), ("Auto White Priority", .whitePriority)] {
+            #expect(try JSONDecoder().decode(Adjustments.self, from: Data(#"{"exposure":0,"white_balance":"\#(name)"}"#.utf8)).whiteBalance == wb)
+        }
+        #expect(!String(decoding: try JSONEncoder().encode(mine), as: UTF8.self).contains("whitePriority"))
     }
 
     @Test func savingAPhotosRecipeKeepsWhatARecipeCanHold() async throws {

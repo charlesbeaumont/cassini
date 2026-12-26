@@ -67,7 +67,7 @@ struct PreviewPane: View {
                             }
                         }
                 } else if p == nil {
-                    EmptyState(icon: "photo.on.rectangle", text: "No photos on this day")
+                    NothingShown()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,6 +96,29 @@ struct PreviewPane: View {
             .padding(.bottom, 68)
         }
         .animation(.easeOut(duration: 0.2), value: session.toast)
+    }
+}
+
+/// The filter lets nothing through.
+private struct NothingShown: View {
+    @Environment(DevelopSession.self) private var session
+
+    var body: some View {
+        let kept = session.day.map { session.tally($0).kept } ?? 0
+        VStack(spacing: 16) {
+            switch session.filter {
+            case .all: EmptyState(icon: "photo.on.rectangle", text: "No photos on this day")
+            case .undecided: EmptyState(icon: "checkmark.circle", text: "Everything is decided")
+            case .kept: EmptyState(icon: "photo.on.rectangle", text: "No kept photos")
+            case .rejected: EmptyState(icon: "photo.on.rectangle", text: "No rejected photos")
+            }
+            if session.filter == .undecided, kept > 0 {
+                Button("Review \(kept) Kept") { session.setFilter(.kept) }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+            }
+        }
     }
 }
 
@@ -213,6 +236,7 @@ enum ToastStyle {
         switch t {
         case .kept: .green
         case .rejected: .red
+        case .undecided: .secondary
         case .sent: .blue
         }
     }

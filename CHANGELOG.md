@@ -6,6 +6,17 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+### Added
+- **Preview a recipe while you design it.** The Recipes page shows it on three random photos from your library, rendered by the
+  camera after every change. Shuffle picks other photos.
+- **Auto White Priority** white balance, in recipes and for a single photo. A camera recipe that uses it can now be edited, previewed and
+  used on photos.
+- **Show only the photos to decide, kept or rejected**, under the film strip or with ⌘1–⌘4. While you go through the kept ones, ⏎ goes to
+  the next kept photo and X takes one out. When nothing is left to decide, Review Kept takes you there.
+
+### Changed
+- U right after Keep or Reject goes back to that photo and takes the decision back. Before, you had to go to the photo first.
+
 ## [0.2.0] - 2026-12-26
 
 Edit your recipes on the Mac and upload them to C1–C7, in a new design. **Needs macOS 26 or later.**

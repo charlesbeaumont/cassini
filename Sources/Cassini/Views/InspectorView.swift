@@ -227,7 +227,7 @@ struct AdjustSettings: View {
     private var adj: Adjustments { session.draft.adjustments }
     private var effectiveSim: FilmSimulation? { adj.filmSim ?? recipe?.filmSim }
     private var isMono: Bool { effectiveSim?.isMonochrome ?? false }
-    private var effectiveWB: RenderWhiteBalance? { adj.whiteBalance ?? recipe.map { .mode($0.whiteBalance) } }
+    private var effectiveWB: WhiteBalanceSetting? { adj.whiteBalance ?? recipe?.whiteBalance(extras) }
 
     var body: some View {
         let changes = adj.overrideCount
@@ -270,8 +270,7 @@ struct AdjustSettings: View {
                 stepper("Shadow", \.shadow, -2...4, step: 0.5, base: recipe?.shadow)
 
                 header("Color")
-                choice("White Balance", \.whiteBalance, [.asShot] + WhiteBalance.allCases.map { .mode($0) },
-                       base: recipe.map { .mode($0.whiteBalance) }) { $0.name }
+                choice("White Balance", \.whiteBalance, [.asShot] + WhiteBalanceSetting.forRecipes, base: recipe?.whiteBalance(extras)) { $0.shortName }
                 if effectiveWB == .mode(.kelvin) {
                     intStepper("Kelvin", \.kelvin, 2500...10000, step: 100, base: recipe?.kelvin, format: { "\($0)K" })
                 }
@@ -400,7 +399,7 @@ struct RecipeSummary: View {
 
     var body: some View {
         let r = recipe, priority = extras?.dRangePriority ?? 0, skin = extras?.smoothSkin ?? .off
-        let wb = r.whiteBalance == .kelvin ? "\(r.kelvin)K" : r.whiteBalance.rawValue
+        let wb = r.whiteBalance == .kelvin ? "\(r.kelvin)K" : r.whiteBalance(extras).name
         let items: [String] = [
             r.filmSim.rawValue,
             "\(wb) R\(signed(r.wbShiftR)) B\(signed(r.wbShiftB))",

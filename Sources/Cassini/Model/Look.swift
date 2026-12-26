@@ -88,7 +88,7 @@ struct Adjustments: Codable, Hashable, Sendable {
     var highlight: Double?
     var shadow: Double?
     // Colour
-    var whiteBalance: RenderWhiteBalance?
+    var whiteBalance: WhiteBalanceSetting?
     var kelvin: Int?
     var wbShiftR: Int?
     var wbShiftB: Int?
@@ -150,6 +150,7 @@ extension Look {
         if let x = extras {
             s.smoothSkin = x.smoothSkin
             s.dRangePriority = x.dRangePriority
+            if x.whitePriority == true, s.whiteBalance == .mode(.auto) { s.set(.whitePriority, kelvin: nil) }
             if (adj.filmSim ?? s.filmSim)?.isMonochrome == true {
                 if x.monoWarmCool != 0 { s.monoWarmCool = x.monoWarmCool }
                 if x.monoMagentaGreen != 0 { s.monoMagentaGreen = x.monoMagentaGreen }
@@ -166,8 +167,7 @@ extension Look {
         if let v = adj.highlight { s.highlight = v }
         if let v = adj.shadow { s.shadow = v }
         if let v = adj.whiteBalance {
-            s.whiteBalance = v
-            s.kelvin = v == .mode(.kelvin) ? (adj.kelvin ?? s.kelvin ?? 5500) : nil
+            s.set(v, kelvin: adj.kelvin ?? s.kelvin)
         } else if let k = adj.kelvin, s.whiteBalance == .mode(.kelvin) {
             s.kelvin = k
         }
@@ -200,11 +200,11 @@ extension Look {
         if let v = adj.highlight { c.recipe.highlight = v }
         if let v = adj.shadow { c.recipe.shadow = v }
         switch adj.whiteBalance {
-        case .mode(let wb): c.whiteBalance = wb
         case .asShot: out.append("White Balance as shot")
+        case let wb?: c.whiteBalance = wb
         case nil: break
         }
-        if c.whiteBalance == .kelvin, let k = adj.kelvin { c.recipe.kelvin = k }
+        if c.whiteBalance == .mode(.kelvin), let k = adj.kelvin { c.recipe.kelvin = k }
         if let v = adj.wbShiftR { c.recipe.wbShiftR = v }
         if let v = adj.wbShiftB { c.recipe.wbShiftB = v }
         if let v = adj.color { c.recipe.color = v }

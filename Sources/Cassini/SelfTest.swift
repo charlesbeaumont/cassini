@@ -60,11 +60,16 @@ enum SelfTest {
                 case "recipes": session.recipeEditor.show()
                 case "photos": session.recipeEditor.isShown = false
                 case "recipe-new": session.recipeEditor.new()
+                case "recipe-c3": session.recipeEditor.selection = "C3"
+                case "recipe-shuffle": session.recipePreview.shuffle()
                 case "recipe-c5": session.recipeEditor.selection = "C5"
                 case "recipe-edit":
                     session.recipeEditor.content?.recipe.shadow = 2
-                    session.recipeEditor.content?.whiteBalance = .kelvin
+                    session.recipeEditor.content?.whiteBalance = .mode(.kelvin)
                     session.recipeEditor.content?.extras.smoothSkin = .weak
+                case "recipe-white": session.recipeEditor.content?.whiteBalance = .whitePriority
+                case "adjust-white": session.draft.adjustments.whiteBalance = .whitePriority
+                case "adjust-auto": session.draft.adjustments.whiteBalance = .mode(.auto)
                 case "recipe-mono":
                     session.recipeEditor.content?.name = "Harbour Morning"
                     session.recipeEditor.content?.recipe.filmSim = .acrosR
@@ -73,6 +78,10 @@ enum SelfTest {
                 case "recipe-from": session.recipeEditor.from(session.currentLook, session.draft.adjustments)
                 case "small": NSApp.windows.first { $0.isVisible }?.setContentSize(NSSize(width: 1100, height: 720))
                 case "large": NSApp.windows.first { $0.isVisible }?.setContentSize(NSSize(width: 1512, height: 900))
+                case "show-all": session.setFilter(.all)
+                case "show-undecided": session.setFilter(.undecided)
+                case "show-kept": session.setFilter(.kept)
+                case "show-rejected": session.setFilter(.rejected)
                 case "all": session.day = DevelopSession.allPhotos
                 case "import-ask": session.startImport()
                 case "import-confirm": session.importer.confirm(session: session)

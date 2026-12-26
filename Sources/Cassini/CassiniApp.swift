@@ -30,6 +30,12 @@ struct CassiniApp: App {
             }
             InspectorCommands()
             CommandGroup(after: .sidebar) {
+                ForEach(Array(PhotoFilter.allCases.enumerated()), id: \.element) { i, f in
+                    Toggle("Show \(f.title)", isOn: Binding(get: { session.filter == f }, set: { _ in session.setFilter(f) }))
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+                .disabled(session.recipeEditor.isShown || session.days.isEmpty)
+                Divider()
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
                 }

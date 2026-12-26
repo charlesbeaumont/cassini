@@ -13,6 +13,29 @@ enum ReviewStatus: String, Codable, Sendable {
     case sent
 }
 
+/// Which of the day's photos are shown. Photos already in the Photos library are only under All: nothing is left to do there.
+enum PhotoFilter: CaseIterable, Sendable {
+    case all, undecided, kept, rejected
+
+    func shows(_ s: ReviewStatus) -> Bool {
+        switch self {
+        case .all: true
+        case .undecided: s == .pending
+        case .kept: s == .kept
+        case .rejected: s == .rejected
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .undecided: "To Decide"
+        case .kept: "Kept"
+        case .rejected: "Rejected"
+        }
+    }
+}
+
 /// Everything that decides how the final JPEG looks: the recipe (nil = as shot) and your changes on top.
 /// The recipe itself, not a slot number, so changing C4 on the camera never changes a photo that used the old C4.
 struct Finish: Codable, Hashable, Sendable {
