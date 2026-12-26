@@ -6,6 +6,10 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+Edit your recipes on the Mac and upload them to C1–C7, in a new design. **Needs macOS 26 or later.**
+
 ### Added
 - Right-click a photo in the strip › **Show in Finder**.
 - Import shows time left, and says so when it was cut short or a file didn't arrive, with **Continue Import**. Photos on
@@ -71,5 +75,6 @@ camera, rendered by the camera's own processor through [FujiKit](https://github.
 - Apple Silicon only; ad-hoc signed, not notarised: the first launch needs right-click › Open.
 - The camera's two USB modes can't be switched from the Mac: change CONNECTION MODE on the camera.
 
-[Unreleased]: https://github.com/charlesbeaumont/cassini/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/charlesbeaumont/cassini/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/charlesbeaumont/cassini/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/charlesbeaumont/cassini/releases/tag/v0.1.0

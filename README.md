@@ -12,6 +12,9 @@ traditional Japanese colours.
 
 Unofficial: not made by, affiliated with or endorsed by FUJIFILM.
 
+<p align="center"><img src="docs/screenshot.png" width="1000" alt="Cassini: a photo of the Matterhorn at sunset, with the camera's recipes on the right and the day's photos below"></p>
+<p align="center"><sub>Sample photos (public domain, CC0) with approximate colors. In real use, the camera renders them.</sub></p>
+
 ## Install
 
 Download `Cassini-x.y.z.zip` from [Releases](https://github.com/charlesbeaumont/cassini/releases), unzip it and
