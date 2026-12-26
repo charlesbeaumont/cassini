@@ -16,16 +16,19 @@ struct CassiniApp: App {
                 .onAppear { Appearance.apply(appearance) }
                 .onChange(of: appearance) { _, new in Appearance.apply(new) }
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Import from Camera…") { session.startImport() }.keyboardShortcut("i")
+                Button("New Recipe…") { session.recipeEditor.new() }.keyboardShortcut("n")
                 Button("Show Library in Finder") { session.revealLibrary() }.keyboardShortcut("l", modifiers: [.command, .shift])
                 Button("Reload Library") { session.rescan() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
                 Button("Send Day to Photos…") { if let d = session.day { session.sender.ask(d, session: session) } }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(session.recipeEditor.isShown)
             }
+            InspectorCommands()
             CommandGroup(after: .sidebar) {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0.rawValue) }
@@ -67,12 +70,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
-    /// Quitting while photos are being added waits for that to finish.
+    /// Quitting while photos are being added, or a slot on the camera is being written, waits for that to finish.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let session = DevelopSession.shared
-        guard session.sender.isBusy else { return .terminateNow }
+        if session.recipeEditor.hasUnsaved, !SelfTest.isActive {
+            let alert = NSAlert()
+            alert.messageText = "Quit without saving your recipe changes?"
+            alert.informativeText = "Some recipes are marked New or Edited on the Recipes page. Their changes are lost when you quit."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+            if alert.runModal() == .alertFirstButtonReturn {
+                session.recipeEditor.show()
+                return .terminateCancel
+            }
+        }
+        guard session.sender.isBusy || session.slots.isBusy else { return .terminateNow }
         Task { @MainActor in
-            while session.sender.isBusy { try? await Task.sleep(for: .milliseconds(200)) }
+            while session.sender.isBusy || session.slots.isBusy { try? await Task.sleep(for: .milliseconds(200)) }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

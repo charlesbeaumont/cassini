@@ -4,9 +4,15 @@ import SwiftUI
 /// decide, or a check once it has been sent to Photos.
 struct SidebarView: View {
     @Environment(DevelopSession.self) private var session
+    private static let recipes = "*recipes*"
 
     var body: some View {
-        List(selection: Binding<String?>(get: { session.day }, set: { if let d = $0 { session.day = d } })) {
+        List(selection: Binding<String?>(get: { session.recipeEditor.isShown ? Self.recipes : session.day }, set: { row in
+            guard let row else { return }
+            if row == Self.recipes { session.recipeEditor.show(); return }
+            session.recipeEditor.isShown = false
+            session.day = row
+        })) {
             Section {
                 Button { session.startImport() } label: {
                     Label { Text("Import from Camera") } icon: { Image(systemName: "arrow.down.circle.fill").foregroundStyle(.blue) }
@@ -17,6 +23,9 @@ struct SidebarView: View {
             }
             Section {
                 AllPhotosRow().tag(DevelopSession.allPhotos)
+                Label { Text("Recipes") } icon: { Image(systemName: "camera.filters").foregroundStyle(.purple) }
+                    .tag(Self.recipes)
+                    .help("See and change C1–C7 on the camera and your own recipes")
             }
             Section("Days") {
                 ForEach(session.days, id: \.self) { d in
@@ -77,12 +86,13 @@ struct SidebarFooter: View {
             }
             .buttonStyle(.plain)
             .help("Imported photos live in \((session.root ?? AppConfig.libraryRoot).path). Click to show in Finder.")
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 status
                 Spacer(minLength: 4)
                 Button { session.connect() } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
-                    .help("Reconnect the camera and re-read C1–C7")
+                    .disabled(session.importer.isBusy || session.connection == .checking)
+                    .help("Check the camera now and re-read C1–C7. Cassini also notices changes by itself.")
             }
         }
         .font(.callout)
@@ -92,24 +102,43 @@ struct SidebarFooter: View {
 
     @ViewBuilder private var status: some View {
         switch session.connection {
-        case .disconnected:
-            dot(.secondary, "Camera not connected")
-        case .connecting:
-            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Connecting…").foregroundStyle(.secondary) }
+        case .noCamera:
+            row(.secondary, "No camera", "Connect it by USB and switch it on")
+        case .checking:
+            row(nil, "Checking the camera…")
         case .connected(let kind) where kind == "simulated":
-            dot(.orange, "Simulator")
+            row(.orange, "Simulator")
         case .connected:
-            dot(.green, "X100VI")
+            row(.green, "X100VI", session.fullPending > 0 ? "Rendering \(session.fullPending)…" : "RAW conversion")
+        case .cardReader:
+            row(.blue, "X100VI", "Card reader · switch to USB RAW CONV. to edit")
+        case .otherMode(let mode):
+            row(.orange, "X100VI", "\(mode) · switch to USB RAW CONV. to edit")
+        case .importing:
+            row(nil, "X100VI", "Importing")
+        case .notResponding:
+            row(.red, "Camera not responding", "Switch it off, wait 3 seconds, switch it on")
         case .failed(let why):
-            dot(.red, "Camera not ready").help(why)
+            row(.orange, "Camera not ready", "Trying again…").help(why)
         }
     }
 
-    private func dot(_ c: Color, _ text: String) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(c).frame(width: 7, height: 7)
-            Text(text).foregroundStyle(.secondary).lineLimit(1)
+    /// A dot (or a spinner while busy), what it is, and one line on what it's doing or what to do.
+    private func row(_ c: Color?, _ title: String, _ detail: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Group {
+                if let c { Circle().fill(c).frame(width: 7, height: 7) } else { ProgressView().controlSize(.mini) }
+            }
+            .frame(width: 10)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if let detail {
+                    // No fixedSize here: outside a scroll view it makes the whole window as tall as this text in a sliver.
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 

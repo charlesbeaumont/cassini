@@ -1,25 +1,73 @@
-// A look you can pick for a photo: the camera JPEG as shot (slot 0) or one of the camera's C1–C7 recipes,
+// A look you can pick for a photo: the camera JPEG as shot, one of the camera's C1–C7 recipes or one of your own,
 // plus your exposure and optional overrides on top.
 import FujiKit
 import Foundation
 
 struct Look: Identifiable, Hashable, Sendable {
-    /// 0 = straight out of camera; 1…7 = C1…C7.
-    let slot: Int
+    enum Source: Hashable, Sendable {
+        /// Straight out of camera.
+        case asShot
+        /// C1…C7 on the camera.
+        case slot(Int)
+        /// One of My Recipes.
+        case saved(UUID)
+    }
+
+    let source: Source
     let name: String
     let recipe: Recipe?
+    /// The settings FujiKit's Recipe leaves out. Nil when they aren't known: those then stay as shot.
+    let extras: RecipeExtras?
 
-    var id: Int { slot }
-    var label: String { slot == 0 ? "SOOC" : "C\(slot)" }
-    var subtitle: String { recipe?.filmSim.rawValue ?? "Camera JPEG" }
+    init(source: Source, name: String, recipe: Recipe?, extras: RecipeExtras? = nil) {
+        self.source = source
+        self.name = name
+        self.recipe = recipe
+        self.extras = extras
+    }
+
+    var content: CameraRecipe? { recipe.map { CameraRecipe(recipe: $0, extras: extras ?? RecipeExtras()) } }
+
+    /// 0 = as shot; 1…7 = C1…C7.
+    init(slot: Int, name: String, recipe: Recipe?) {
+        self.init(source: slot == 0 ? .asShot : .slot(slot), name: name, recipe: recipe)
+    }
+
+    /// What a slot on the camera holds. No recipe when it uses something Cassini can't read, such as DR Auto.
+    init(snapshot s: SlotSnapshot) {
+        let c = s.content
+        self.init(source: .slot(s.slot), name: s.name.isEmpty ? "C\(s.slot)" : s.name, recipe: c?.recipe, extras: c?.extras)
+    }
 
     static let sooc = Look(slot: 0, name: "As shot", recipe: nil)
 
-    /// "SOOC" → 0, "C3" → 3.
-    static func slot(forLabel label: String?) -> Int {
-        guard let label, label.hasPrefix("C"), let n = Int(label.dropFirst()), (1...7).contains(n) else { return 0 }
-        return n
+    /// How a photo's record names it: "SOOC", "C3" or "R:<id>".
+    var id: String {
+        switch source {
+        case .asShot: "SOOC"
+        case .slot(let n): "C\(n)"
+        case .saved(let id): "R:\(id.uuidString)"
+        }
     }
+
+    static func source(of id: String?) -> Source {
+        guard let id else { return .asShot }
+        if id.hasPrefix("R:"), let u = UUID(uuidString: String(id.dropFirst(2))) { return .saved(u) }
+        if id.hasPrefix("C"), let n = Int(id.dropFirst()), (1...7).contains(n) { return .slot(n) }
+        return .asShot
+    }
+
+    /// The number key that picks it; nil for your own recipes.
+    var slot: Int? {
+        switch source {
+        case .asShot: 0
+        case .slot(let n): n
+        case .saved: nil
+        }
+    }
+
+    /// "As shot", "C3 Classic Neg" or your recipe's name.
+    var title: String { if case .slot(let n) = source { "C\(n) \(name)" } else { name } }
 }
 
 /// What you changed on top of the chosen look. Every override is optional: nil keeps the recipe's (or the shot's) value.
@@ -56,6 +104,17 @@ struct Adjustments: Codable, Hashable, Sendable {
     var isNeutral: Bool { self == .none }
     var hasOverrides: Bool { var o = self; o.exposure = 0; return o != .none }
 
+    /// How many settings differ from the look, exposure aside.
+    var overrideCount: Int {
+        let changed: [Bool] = [
+            filmSim != nil, grain != nil, colorChrome != nil, colorChromeFxBlue != nil, smoothSkin != nil,
+            dynamicRange != nil, dRangePriority != nil, highlight != nil, shadow != nil,
+            whiteBalance != nil, kelvin != nil, wbShiftR != nil, wbShiftB != nil, color != nil, monoWarmCool != nil, monoMagentaGreen != nil,
+            sharpness != nil, noiseReduction != nil, clarity != nil,
+        ]
+        return changed.filter { $0 }.count
+    }
+
     static let exposureStep = 1.0 / 3.0
     static let exposureRange = -2.0...3.0
 
@@ -88,6 +147,14 @@ extension Look {
     /// The settings sent to the camera's RAW engine for this look + adjustments.
     func renderSettings(_ adj: Adjustments) -> RenderSettings {
         var s = recipe.map(RenderSettings.init(recipe:)) ?? RenderSettings()
+        if let x = extras {
+            s.smoothSkin = x.smoothSkin
+            s.dRangePriority = x.dRangePriority
+            if (adj.filmSim ?? s.filmSim)?.isMonochrome == true {
+                if x.monoWarmCool != 0 { s.monoWarmCool = x.monoWarmCool }
+                if x.monoMagentaGreen != 0 { s.monoMagentaGreen = x.monoMagentaGreen }
+            }
+        }
         if adj.exposure != 0 { s.exposure = (adj.exposure * 3).rounded() / 3 }
         if let v = adj.filmSim { s.filmSim = v }
         if let v = adj.grain { s.grain = v }
@@ -113,5 +180,39 @@ extension Look {
         if let v = adj.noiseReduction { s.noiseReduction = v }
         if let v = adj.clarity { s.clarity = v }
         return s
+    }
+}
+
+extension Look {
+    /// This recipe with your changes built in, as one of its own, and what a recipe can't hold.
+    /// Nil for As shot: the camera doesn't say what it recorded, so there's nothing to start from.
+    func asRecipe(_ adj: Adjustments) -> (content: CameraRecipe, leftOut: [String])? {
+        guard var c = content else { return nil }
+        var out: [String] = []
+        if adj.exposure != 0 { out.append("Exposure") }
+        if let v = adj.filmSim { c.recipe.filmSim = v }
+        if let v = adj.grain { c.recipe.grain = v }
+        if let v = adj.colorChrome { c.recipe.colorChrome = v }
+        if let v = adj.colorChromeFxBlue { c.recipe.colorChromeFxBlue = v }
+        if let v = adj.smoothSkin { c.extras.smoothSkin = v }
+        if let v = adj.dynamicRange { c.recipe.dynamicRange = v }
+        if let v = adj.dRangePriority { c.extras.dRangePriority = v }
+        if let v = adj.highlight { c.recipe.highlight = v }
+        if let v = adj.shadow { c.recipe.shadow = v }
+        switch adj.whiteBalance {
+        case .mode(let wb): c.whiteBalance = wb
+        case .asShot: out.append("White Balance as shot")
+        case nil: break
+        }
+        if c.whiteBalance == .kelvin, let k = adj.kelvin { c.recipe.kelvin = k }
+        if let v = adj.wbShiftR { c.recipe.wbShiftR = v }
+        if let v = adj.wbShiftB { c.recipe.wbShiftB = v }
+        if let v = adj.color { c.recipe.color = v }
+        if let v = adj.monoWarmCool { c.extras.monoWarmCool = v }
+        if let v = adj.monoMagentaGreen { c.extras.monoMagentaGreen = v }
+        if let v = adj.sharpness { c.recipe.sharpness = v }
+        if let v = adj.noiseReduction { c.recipe.noiseReduction = v }
+        if let v = adj.clarity { c.recipe.clarity = v }
+        return (c, out)
     }
 }

@@ -17,11 +17,12 @@ enum ReviewStatus: String, Codable, Sendable {
 /// The recipe itself, not a slot number, so changing C4 on the camera never changes a photo that used the old C4.
 struct Finish: Codable, Hashable, Sendable {
     var recipe: Recipe?
+    var extras: RecipeExtras?
     var adjustments = Adjustments()
 
     static let asShot = Finish()
     var isAsShot: Bool { self == .asShot }
-    var renderSettings: RenderSettings { Look(slot: 0, name: "", recipe: recipe).renderSettings(adjustments) }
+    var renderSettings: RenderSettings { Look(source: .asShot, name: "", recipe: recipe, extras: extras).renderSettings(adjustments) }
 }
 
 struct PhotoRecord: Codable, Hashable, Sendable {
@@ -39,11 +40,13 @@ struct PhotoRecord: Codable, Hashable, Sendable {
 
     // Edit
     var status: ReviewStatus = .pending
-    /// "SOOC" or "C1"…"C7": where the look came from.
+    /// "SOOC", "C1"…"C7" or "R:<id>" for one of My Recipes: where the look came from (`Look.id`).
     var look: String = "SOOC"
-    /// The slot's name and recipe when you picked it.
+    /// Its name and recipe when you picked it.
     var lookName: String?
     var recipe: Recipe?
+    /// Nil in records from before Cassini knew these settings: the photo keeps rendering as it did.
+    var recipeExtras: RecipeExtras?
     var adjustments: Adjustments?
     /// What the JPEG in the day's folder was rendered with. Nil: it's the camera's own JPEG.
     var rendered: Finish?
@@ -61,7 +64,7 @@ struct PhotoRecord: Codable, Hashable, Sendable {
     init(stem: String) { self.stem = stem }
 
     /// How the final JPEG should look.
-    var finish: Finish { Finish(recipe: recipe, adjustments: adjustments ?? Adjustments()) }
+    var finish: Finish { Finish(recipe: recipe, extras: recipeExtras, adjustments: adjustments ?? Adjustments()) }
     /// You've done something with this photo (so an older record must not overwrite it).
     var isTouched: Bool { status != .pending || !finish.isAsShot }
 }

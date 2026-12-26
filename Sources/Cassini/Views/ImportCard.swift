@@ -12,6 +12,14 @@ struct ImportCard: View {
                 EmptyView()
             case .choosing:
                 ImportChoice()
+            case .waitingForCard:
+                header("arrow.down.circle", .blue, "Switch the camera to card reader")
+                hint("CONNECTION MODE › USB CARD READER.\nThe import starts by itself.")
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(waiting).foregroundStyle(.secondary).font(.callout)
+                }
+                Button("Cancel") { imp.dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
             case .connecting:
                 header("arrow.down.circle", .blue, "Looking for the camera…")
                 hint("Camera on, CONNECTION MODE › USB CARD READER, USB-C data cable.")
@@ -31,7 +39,7 @@ struct ImportCard: View {
                 hint("Now switch the camera to\nCONNECTION MODE › USB RAW CONV./BACKUP RESTORE.\nCassini continues by itself.")
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for the camera…").foregroundStyle(.secondary).font(.callout)
+                    Text(waiting).foregroundStyle(.secondary).font(.callout)
                 }
                 HStack {
                     if r.older > 0 { Button("Import Older Too") { imp.importOlder(session: session) }.buttonStyle(.bordered) }
@@ -62,8 +70,22 @@ struct ImportCard: View {
         .controlSize(.large)
         .frame(width: 420)
         .padding(.horizontal, 28).padding(.vertical, 26)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.2), radius: 24, y: 8)
+        // While it closes there's nothing left to show; keep the shape.
+        .frame(minHeight: 200)
+        .interactiveDismissDisabled()
+    }
+
+    /// What the camera is doing while the card waits for it to change mode.
+    private var waiting: String {
+        switch session.connection {
+        case .noCamera: "No camera on USB right now"
+        case .checking: "Checking the camera…"
+        case .connected: "The camera is in USB RAW CONV."
+        case .cardReader: "The camera is in USB CARD READER"
+        case .otherMode(let mode): "The camera is in \(mode)"
+        case .notResponding: "The camera isn't responding: switch it off and on"
+        case .importing, .failed: "Waiting for the camera…"
+        }
     }
 
     private func header(_ icon: String, _ tint: Color, _ text: String) -> some View {

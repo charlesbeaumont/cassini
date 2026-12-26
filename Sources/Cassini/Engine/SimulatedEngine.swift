@@ -5,7 +5,7 @@ import CoreImage.CIFilterBuiltins
 import FujiKit
 import Foundation
 
-actor SimulatedEngine: DevelopEngine {
+actor SimulatedEngine: SlotEditor {
     nonisolated let kind = "simulated"
     private let context = CIContext()
     /// Feel of a real camera: previews ~0.5 s, full renders ~2 s.
@@ -33,8 +33,20 @@ actor SimulatedEngine: DevelopEngine {
 
     func connect() async throws -> [Look] {
         try await Task.sleep(for: .milliseconds(600))
-        return Self.slots.enumerated().map { Look(slot: $0.offset + 1, name: $0.element.name, recipe: $0.element) }
+        return held.map(Look.init(snapshot:))
     }
+
+    // MARK: Pretend slots
+
+    private var held: [SlotSnapshot] = slots.enumerated().map {
+        SlotSnapshot(slot: $0.offset + 1, name: $0.element.cameraName, rawProps: SlotEncoder.presetProps(PresetValues(recipe: $0.element)).map { RawProp(id: $0.propID, bytes: $0.bytes) })
+    }
+
+    func readSlot(_ n: Int) async throws -> SlotSnapshot {
+        try await Task.sleep(for: previewDelay)
+        return held[n - 1]
+    }
+    func writeSlot(_ s: SlotSnapshot) async throws { held[s.slot - 1] = s }
 
     func render(_ photo: Photo, settings: RenderSettings, full: Bool) async throws -> Data {
         try await Task.sleep(for: full ? fullDelay : previewDelay)

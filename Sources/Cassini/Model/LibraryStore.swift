@@ -2,6 +2,7 @@
 //
 //   ~/Library/Application Support/Cassini/
 //     Days/2026-12-25.json   one record per photo in that day's folder (look, settings, decision, import)
+//     Recipes.json           My Recipes
 //     Imports.json           "everything up to here is imported", and the names of photos you removed
 //
 // It cleans up after itself. A photo whose files are gone from the day's folder keeps its record for 30 days (as long as
@@ -30,10 +31,17 @@ final class LibraryStore {
         var removed: [Removed] = []
     }
 
+    struct RecipeFile: Codable {
+        var version = 1
+        var recipes: [SavedRecipe] = []
+    }
+
     static let keepMissingDays = 30.0
 
     private(set) var days: [String: DayFile] = [:]
     private(set) var memory = ImportMemory()
+    private(set) var recipes: [SavedRecipe] = []
+    private var recipesUnsaved = false
     private var folder: URL?
     /// Days whose last save failed; what's in memory is newer than the file.
     private var unsaved: Set<String> = []
@@ -44,6 +52,7 @@ final class LibraryStore {
 
     private var daysFolder: URL? { folder?.appendingPathComponent("Days", isDirectory: true) }
     private var memoryURL: URL? { folder?.appendingPathComponent("Imports.json") }
+    private var recipesURL: URL? { folder?.appendingPathComponent("Recipes.json") }
 
     // MARK: Open
 
@@ -51,6 +60,7 @@ final class LibraryStore {
     func open(_ support: URL) {
         // Reloading must not throw away changes the disk refused a moment ago.
         let kept = folder == support ? days.filter { unsaved.contains($0.key) } : [:]
+        let keptRecipes = folder == support && recipesUnsaved ? recipes : nil
         folder = support
         days = [:]
         unsaved = []
@@ -64,6 +74,29 @@ final class LibraryStore {
         }
         isNew = !fm.fileExists(atPath: memoryURL.path)
         if let m: ImportMemory = read(memoryURL) { memory = m }
+        recipes = []
+        recipesUnsaved = false
+        if let keptRecipes { setRecipes(keptRecipes) } else if let recipesURL, let f: RecipeFile = read(recipesURL) { recipes = f.recipes }
+    }
+
+    // MARK: My Recipes
+
+    /// Adds a recipe, or replaces the one with the same id.
+    @discardableResult
+    func save(_ r: SavedRecipe) -> Bool {
+        var all = recipes
+        if let i = all.firstIndex(where: { $0.id == r.id }) { all[i] = r } else { all.append(r) }
+        return setRecipes(all)
+    }
+
+    @discardableResult
+    func deleteRecipe(_ id: UUID) -> Bool { setRecipes(recipes.filter { $0.id != id }) }
+
+    @discardableResult
+    private func setRecipes(_ all: [SavedRecipe]) -> Bool {
+        recipes = all
+        recipesUnsaved = !(recipesURL.map { write(RecipeFile(recipes: all), to: $0) } ?? false)
+        return !recipesUnsaved
     }
 
     private func read<T: Decodable>(_ url: URL) -> T? {
@@ -242,13 +275,14 @@ final class LibraryStore {
         return idx
     }
 
-    /// After an import. `newest` is the newest photo on the card; only a complete import moves the mark.
-    func importFinished(complete: Bool, newest: CaptureTime?, card: CardContents) {
+    /// After an import. `newest` is the newest photo on the card; only a complete import moves the mark. `card` is what's on
+    /// the card, or nil when only part of it was read.
+    func importFinished(complete: Bool, newest: CaptureTime?, card: CardContents?) {
         if complete, let newest, memory.completeThrough.flatMap(CaptureTime.parseISO).map({ newest > $0 }) ?? true {
             memory.completeThrough = newest.iso
         }
         // Removed photos that have left the card can't come back, so there's nothing left to remember.
-        if !card.isEmpty { memory.removed.removeAll { !card.contains($0.name, $0.captured.flatMap(CaptureTime.parseISO)) } }
+        if let card, !card.isEmpty { memory.removed.removeAll { !card.contains($0.name, $0.captured.flatMap(CaptureTime.parseISO)) } }
         saveMemory()
     }
 }

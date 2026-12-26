@@ -4,6 +4,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(DevelopSession.self) private var session
+    @AppStorage("showSettingsPanel") private var showPanel = true
 
     var body: some View {
         NavigationSplitView {
@@ -11,27 +12,40 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             Group {
-                if session.days.isEmpty {
+                if session.recipeEditor.isShown {
+                    RecipesPage()
+                } else if session.days.isEmpty {
                     WelcomeView()
                 } else {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            DayHeader()
-                            PreviewPane()
-                            FilmstripView().frame(height: 112)
-                        }
-                        Divider()
-                        InspectorView().frame(width: 330)
+                    VStack(spacing: 0) {
+                        PreviewPane()
+                        FilmstripView().frame(height: 108)
                     }
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            .overlay { if session.importer.isVisible { ImportCard() } }
-            .overlay { if session.sender.isVisible { SendCard() } }
-            .toolbar(removing: .title)
-            .toolbar(removing: .sidebarToggle)
-            .ignoresSafeArea(.container, edges: .top)
+            .navigationTitle(session.recipeEditor.isShown ? "Recipes" : DayTitle.title(session))
+            .navigationSubtitle(session.recipeEditor.isShown ? "" : DayTitle.progress(session))
+            .toolbar {
+                if session.recipeEditor.isShown {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { session.recipeEditor.new() } label: { Label("New Recipe", systemImage: "plus") }.help("New recipe · ⌘N")
+                    }
+                } else if !session.days.isEmpty {
+                    ToolbarItem(placement: .primaryAction) { SendButton() }
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { showPanel.toggle() } label: { Label("Settings Panel", systemImage: "sidebar.trailing") }
+                            .help(showPanel ? "Hide the settings panel" : "Show the settings panel")
+                    }
+                }
+            }
+            .inspector(isPresented: Binding(get: { showPanel && !session.days.isEmpty && !session.recipeEditor.isShown },
+                                              set: { if !session.recipeEditor.isShown { showPanel = $0 } })) {
+                InspectorView().inspectorColumnWidth(min: 290, ideal: 320, max: 380)
+            }
         }
+        .sheet(isPresented: Binding(get: { session.importer.isVisible }, set: { if !$0 { session.importer.dismiss() } })) { ImportCard() }
+        .sheet(isPresented: Binding(get: { session.sender.isVisible }, set: { if !$0 { session.sender.cancel() } })) { SendCard() }
         .onAppear {
             KeyMonitor.install(session)
             if SelfTest.isActive { SelfTest.run(session); return }
@@ -40,7 +54,7 @@ struct RootView: View {
             } else {
                 session.open(AppConfig.libraryRoot)
             }
-            if session.connection == .disconnected { session.connect() }
+            session.connect()
         }
     }
 }
@@ -61,7 +75,8 @@ enum KeyMonitor {
     }
 
     private static func handle(_ e: NSEvent, _ session: DevelopSession) -> Bool {
-        guard session.root != nil, e.window?.attachedSheet == nil, !session.importer.isVisible, !session.sender.isVisible
+        guard session.root != nil, e.window?.attachedSheet == nil, e.window?.sheetParent == nil, !session.importer.isVisible, !session.sender.isVisible,
+              !session.recipeEditor.isShown  // no photo to see, so none to decide on
         else { return false }
         if e.window?.firstResponder is NSTextView { return false }
         if !e.modifierFlags.intersection([.command, .option, .control]).isEmpty { return false }

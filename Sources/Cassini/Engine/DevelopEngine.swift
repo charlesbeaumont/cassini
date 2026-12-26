@@ -17,6 +17,25 @@ protocol DevelopEngine: AnyObject, Sendable {
     func disconnect() async
 }
 
+/// What the camera turned out to be set to.
+enum CameraMode: Sendable {
+    /// USB RAW CONV./BACKUP RESTORE, with its C1–C7.
+    case develop([Look])
+    /// USB CARD READER.
+    case cardReader
+    /// Anything else, by name ("Webcam").
+    case other(String)
+}
+
+/// The camera on USB: renders in one mode, gives its card in the other.
+protocol CameraDriver: DevelopEngine {
+    @MainActor var link: any CameraPresence { get }
+    /// Asks the connected camera what mode it's in, and reads C1–C7 if it can render. Lets go of it otherwise.
+    func identify() async throws -> CameraMode
+    /// The card, for an import. Close it with `disconnect`.
+    func openCard() async throws -> any PhotoSource
+}
+
 enum EngineError: LocalizedError {
     case noRAF(String)
     case unreadable(String)

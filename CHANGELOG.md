@@ -10,24 +10,41 @@ that GitHub release's notes, so write each entry for someone reading the release
 - Right-click a photo in the strip › **Show in Finder**.
 - Import shows time left, and says so when it was cut short or a file didn't arrive, with **Continue Import**. Photos on
   the card from before the last import that aren't in Cassini are counted and offered.
+- **Cassini watches the camera.** Plugging in, switching on or off and changing mode are noticed by themselves, at any
+  time. The sidebar shows the camera's mode and what to do next: no camera, card reader, RAW conversion, not responding.
+- Import can be started in any mode: Cassini asks for USB CARD READER and starts by itself once you've switched.
+- The settings panel can be hidden and resized.
+- **Recipes page** in the sidebar. Change every setting of C1–C7 or of your own recipes from menus, make new ones (⌘N), and
+  save a photo's recipe with your changes as a new one. Use your own on any photo like C1–C7. The page follows the order
+  of recipe sites, links to three of them, and can note a recipe's exposure compensation and ISO.
+- **Upload recipes to C1–C7.** Click Upload on the Recipes page, confirm, done. Cassini says if the camera took a setting
+  differently, and Undo puts the slot back.
+- Smooth Skin, D Range Priority and black-and-white tint of a slot are used when you pick it for a photo.
 
 ### Changed
-- Keeping a photo with a look replaces the camera's JPEG in the day's folder with the final one right away. The
+- **Needs macOS 26.** The window uses its Liquid Glass design: a real toolbar, and import and send as standard sheets.
+- **New settings panel** with two tabs, Recipes and Adjust, instead of a long list under More Settings. Adjust counts what
+  you changed and marks those rows. When the controls are off, the reason is right above them.
+- Reject and Keep are under the photo. Click a decision again to undo it.
+- A photo's recipe stays visible without the camera, and Cassini says so if that slot on the camera has changed since.
+- Keeping a photo with a recipe replaces the camera's JPEG in the day's folder with the final one right away. The
   `developed` folder is gone. The camera's JPEG moves to the Trash, and is put back when you return to As shot.
 - `manifest.json` and `review.json` moved out of your photo folders to `~/Library/Application Support/Cassini`. Existing
   ones are taken over the first time you open this version (don't go back to 0.1.0 afterwards: it won't see them).
   Records of removed photos are cleaned up after 30 days.
 - Import recognises photos by their RAF and capture time instead of file name alone, so photos still arrive after the
   camera's counter starts over. Counts are photos, not files.
+- Import no longer has the camera describe every photo on the card when only the newest are new.
+- Waiting for RAW CONV. mode after an import no longer stops after five minutes.
 
 ### Fixed
 - Changing a photo while its final JPEG was rendering could send the outdated version to Photos.
-- Pressing R without a camera connected lost the photo's look.
+- Pressing R without a camera connected lost the photo's recipe.
 - A kept photo rendered later now uses the recipe you picked, even if that slot on the camera has changed since.
 - An import that was cut short could leave older photos on the card without telling you.
 - A photo could be added to Photos twice if Cassini stopped right after adding it. Quitting now waits for a send.
 - Reconnecting or importing no longer overlaps with a render in progress, which could make the camera stop answering.
-  An unplugged camera is noticed at the next render instead of showing as connected.
+- An unplugged camera kept showing as connected. A photo whose render was cut off is now finished when it's back.
 - Changes that can't be saved are reported, and a damaged record is set aside instead of overwritten.
 
 ## [0.1.0] - 2026-12-03

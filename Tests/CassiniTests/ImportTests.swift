@@ -98,4 +98,43 @@ struct ImportTests {
         #expect(r?.older == 1)
         #expect(card.fetched.isEmpty)
     }
+
+    func bigCard(_ range: ClosedRange<Int>) -> [ImportItem] {
+        range.flatMap { n in FakeCard.shot(String(format: "DSCF%04d", n), String(format: "2026-12-%02dT%02d:%02d:00", 1 + n / 100, (n % 100) / 6, (n % 100 % 6) * 10)) }
+    }
+
+    @Test func fullCardIsNotReadAgain() async throws {
+        let lib = try Library()
+        let s = lib.session()
+        _ = try await s.importer.run(FakeCard(bigCard(1...300)), session: s, after: nil)
+        let card = FakeCard(bigCard(1...305))
+        let r = try await s.importer.run(card, session: s, after: s.store.importIndex(photos: s.photos).completeThrough)
+        #expect(r?.photos == 5)
+        #expect(card.described <= 60)
+        #expect(s.store.importIndex(photos: s.photos).completeThrough == bigCard(305...305)[0].captured)
+    }
+
+    @Test func aCounterThatStartedOverReadsTheWholeCard() async throws {
+        let lib = try Library()
+        let s = lib.session()
+        _ = try await s.importer.run(FakeCard(bigCard(1...100)), session: s, after: nil)
+        // The new photos have low numbers, and the camera lists them first, as if they were the oldest.
+        let new = (1...2).flatMap { FakeCard.shot("DSCF000\($0)", "2027-03-0\($0)T10:00:00") }
+        let card = FakeCard(new + bigCard(1...100))
+        let r = try await s.importer.run(card, session: s, after: s.store.importIndex(photos: s.photos).completeThrough)
+        #expect(r?.photos == 2)
+        #expect(card.described == 204)
+    }
+
+    @Test func partlyReadCardForgetsNothing() async throws {
+        let lib = try Library()
+        let s = lib.session()
+        _ = try await s.importer.run(FakeCard(bigCard(1...100)), session: s, after: nil)
+        for e in ["RAF", "JPG"] { try FileManager.default.removeItem(at: lib.url("2026-12-01/DSCF0001.\(e)")) }
+        s.store.reconcile(with: PhotoScanner.scan(lib.root), now: Date(timeIntervalSince1970: 1_800_000_000))
+        s.store.reconcile(with: PhotoScanner.scan(lib.root), now: Date(timeIntervalSince1970: 1_900_000_000))
+        #expect(s.store.memory.removed.count == 1)
+        _ = try await s.importer.run(FakeCard(bigCard(1...101)), session: s, after: s.store.importIndex(photos: s.photos).completeThrough)
+        #expect(s.store.memory.removed.count == 1)
+    }
 }

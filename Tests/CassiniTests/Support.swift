@@ -42,6 +42,15 @@ final class Library {
         ((try? FileManager.default.contentsOfDirectory(atPath: support.appendingPathComponent("Trash").path)) ?? []).map { String($0.dropFirst(9)) }.sorted()
     }
 
+    func session(camera: FakeCamera) -> DevelopSession {
+        let s = DevelopSession()
+        s.engineOverride = .camera
+        s.makeCamera = { camera }
+        s.open(root)
+        s.connect()
+        return s
+    }
+
     func session(_ engine: FakeEngine? = nil) -> DevelopSession {
         let s = DevelopSession()
         s.engineOverride = .simulator
@@ -100,6 +109,72 @@ actor FakeEngine: DevelopEngine {
     func disconnect() async { await command() }
 }
 
+/// Stands in for the USB side: plug a camera in, pull it out.
+@MainActor
+final class FakeLink: CameraPresence {
+    private(set) var isPresent = false
+    private(set) var arrival = 0
+    var onChange: (() -> Void)?
+    func startBrowsing() {}
+    func plugIn() { isPresent = true; arrival += 1; onChange?() }
+    func pull() { isPresent = false; onChange?() }
+}
+
+/// Stands in for the whole camera: a mode, its renders, and its card. Fails like the real one when it isn't there.
+actor FakeCamera: CameraDriver {
+    nonisolated let kind = "camera"
+    @MainActor let fakeLink = FakeLink()
+    @MainActor var link: any CameraPresence { fakeLink }
+    enum Mode { case develop, card, webcam, silent, confused }
+    private var mode = Mode.develop
+    private(set) var checks = 0
+    private(set) var renders = 0
+    private(set) var overlapped = false
+    private var busy = false
+    var delay = Duration.milliseconds(5)
+    var renderFailure: (any Error)?
+    let card = FakeCard([])
+
+    @MainActor init() {}
+    func set(delay: Duration) { self.delay = delay }
+    func set(renderFailure: (any Error)?) { self.renderFailure = renderFailure }
+    func set(mode: Mode) { self.mode = mode }
+    /// What the user does on the camera: it drops off USB and comes back.
+    func turn(to m: Mode) async { mode = m; await fakeLink.pull(); await fakeLink.plugIn() }
+
+    private func command() async throws {
+        if busy { overlapped = true }
+        busy = true
+        defer { busy = false }
+        let mine = await fakeLink.arrival
+        try? await Task.sleep(for: delay)
+        guard await fakeLink.isPresent, await fakeLink.arrival == mine else { throw CameraError.disconnected("the camera left") }
+    }
+    func identify() async throws -> CameraMode {
+        checks += 1
+        try await command()
+        switch mode {
+        case .develop: return .develop(SimulatedEngine.slots.enumerated().map { Look(slot: $0.offset + 1, name: $0.element.name, recipe: $0.element) })
+        case .card: return .cardReader
+        case .webcam: return .other("Webcam")
+        case .silent: throw CameraError.timeout("no answer")
+        case .confused: throw CameraError.transport("odd answer")
+        }
+    }
+    func connect() async throws -> [Look] { [] }
+    func render(_ photo: Photo, settings: RenderSettings, full: Bool) async throws -> Data {
+        try await command()
+        if let renderFailure { throw renderFailure }
+        if full { renders += 1 }
+        return Pixel.jpeg(full ? 40 : 90)
+    }
+    func openCard() async throws -> any PhotoSource {
+        try await command()
+        return card
+    }
+    func disconnect() async {}
+}
+
 /// Stands in for the camera's card.
 final class FakeCard: PhotoSource, @unchecked Sendable {
     let route = ImportRoute.usb
@@ -108,6 +183,8 @@ final class FakeCard: PhotoSource, @unchecked Sendable {
     var bad: Set<String> = []
     var breakAt: String?
     private(set) var fetched: [String] = []
+    /// Files the camera had to describe (each one costs a command; asking again for the same one doesn't).
+    private(set) var described = 0
 
     init(_ items: [ImportItem]) { self.items = items }
 
@@ -118,7 +195,12 @@ final class FakeCard: PhotoSource, @unchecked Sendable {
     }
     static func bytes(_ name: String) -> Data { name.hasSuffix("JPG") ? Pixel.jpeg(120) : Data("raf \(name)".utf8) }
 
-    func list(hint: ListHint) async throws -> [ImportItem] { items }
+    /// Handles count up, so the newest N are the last N, newest first (FujiKit's PTPCardSource).
+    func list(hint: ListHint) async throws -> [ImportItem] {
+        let l = Array(items.reversed().prefix(hint.last ?? .max))
+        described = max(described, l.count)
+        return l
+    }
     func thumbnail(for item: ImportItem) async throws -> Data? { nil }
     func read(_ item: ImportItem, offset: Int, length: Int) async throws -> Data? { nil }
     func download(_ item: ImportItem, to destination: URL, progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> Int {

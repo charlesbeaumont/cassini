@@ -58,6 +58,8 @@ final class GuardedSource: PhotoSource, @unchecked Sendable {
     let index: ImportIndex
     let after: CaptureTime?
     private(set) var card = CardContents()
+    /// False when the listing stopped early, because the rest is known to be here.
+    private(set) var sawWholeCard = true
     /// What the importer was offered.
     private(set) var offered: [ImportItem] = []
     /// Photos (not files) already in the library, and photos that aren't but are older than `after`.
@@ -73,7 +75,9 @@ final class GuardedSource: PhotoSource, @unchecked Sendable {
     var route: ImportRoute { inner.route }
 
     func list(hint: ListHint) async throws -> [ImportItem] {
-        var items = try await inner.list(hint: hint).filter { [.raw, .jpeg, .heif].contains($0.kind) }
+        let started = ContinuousClock.now
+        var items = try await newest().filter(Self.isPhoto)
+        USBCamera.log.info("listed \(items.count, privacy: .public) files, whole card \(self.sawWholeCard, privacy: .public), in \(String(describing: ContinuousClock.now - started), privacy: .public)")
         // The RAF decides for the shot: give its files one time, the RAF's if it has one.
         var times: [String: [CaptureTime]] = [:]
         for i in items.sorted(by: { ($0.kind == .raw ? 0 : 1) < ($1.kind == .raw ? 0 : 1) }) {
@@ -94,6 +98,37 @@ final class GuardedSource: PhotoSource, @unchecked Sendable {
         olderPhotos = older.count
         return offered
     }
+
+    static func isPhoto(_ i: ImportItem) -> Bool { [.raw, .jpeg, .heif].contains(i.kind) }
+
+    /// The camera describes every file separately, so a full card takes long. This reads from the newest file back and
+    /// stops after a run of photos that are all in the library and all from before the last complete import. It reads the
+    /// whole card whenever that could miss something: the first import, "everything", nothing new at the top, files not in
+    /// the order they were taken, or a counter that just started over.
+    private func newest() async throws -> [ImportItem] {
+        guard let after, let through = index.completeThrough else { return try await inner.list(hint: ListHint()) }
+        let settled = min(after, through)
+        var n = 60, seen = -1
+        while true {
+            let items = try await inner.list(hint: ListHint(last: n))
+            if items.count == seen { return items }  // no more on the card
+            seen = items.count
+            let photos = items.filter(Self.isPhoto)
+            let times = photos.compactMap(\.captured)
+            guard zip(times, times.dropFirst()).allSatisfy({ $0 >= $1 }), !photos.contains(where: { $0.stem.hasSuffix("9999") }) else { break }
+            let tail = photos.reversed().prefix { i in index.knows(i) && i.captured.map { $0 <= settled } == true }
+            if tail.count >= Self.enoughKnown {
+                if tail.count == photos.count { break }
+                sawWholeCard = false
+                return items
+            }
+            n *= 2
+        }
+        return try await inner.list(hint: ListHint())
+    }
+
+    /// Files (a RAW+JPEG photo is two) that end the walk.
+    static let enoughKnown = 24
 
     /// One photo on the card: its name, and its day so a reused name counts separately.
     static func shot(_ i: ImportItem) -> String { "\(i.stem)|\(i.dayKey)" }

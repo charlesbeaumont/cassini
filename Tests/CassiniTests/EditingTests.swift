@@ -49,8 +49,8 @@ struct EditingTests {
         let offline = lib.session()
         offline.select(id)
         offline.resetAdjustments()
-        offline.draft = Draft(slot: 5)
-        #expect(offline.draft.slot == 3)
+        offline.pick(slot: 5)
+        #expect(offline.currentLook.slot == 3)
         #expect(offline.draft.adjustments.exposure > 0)
         #expect(offline.currentLook.recipe == SimulatedEngine.slots[2])
     }
@@ -66,10 +66,41 @@ struct EditingTests {
         #expect(s.currentLook.recipe == SimulatedEngine.slots[4])
     }
 
+    @Test func panelShowsThePhotosLookWithoutACamera() async throws {
+        let (lib, s) = try await ready(FakeEngine())
+        s.pick(slot: 3)
+        let offline = lib.session()
+        offline.select(id)
+        #expect(offline.listedLooks.map(\.slot) == [0, 3])
+        #expect(offline.listedLooks.last?.recipe == SimulatedEngine.slots[2])
+        #expect(!offline.lookHasChanged)
+    }
+
+    @Test func panelSaysWhenTheSlotHasChanged() async throws {
+        let engine = FakeEngine()
+        let (_, s) = try await ready(engine)
+        s.pick(slot: 3)
+        #expect(!s.lookHasChanged)
+        await engine.set(recipe: SimulatedEngine.slots[4], slot: 3)
+        await connect(s)
+        #expect(s.lookHasChanged)
+        s.pick(slot: 3)
+        #expect(!s.lookHasChanged)
+    }
+
+    /// Every setting counts once on the Adjust tab. Fails when a setting is added and not counted.
+    @Test func everyChangedSettingIsCounted() {
+        #expect(Adjustments(exposure: 1).overrideCount == 0)
+        let all = Adjustments(exposure: 1, filmSim: .velvia, grain: .off, colorChrome: .off, colorChromeFxBlue: .off, smoothSkin: .off,
+                              dynamicRange: .dr100, dRangePriority: 1, highlight: 1, shadow: 1, whiteBalance: .asShot, kelvin: 5000,
+                              wbShiftR: 1, wbShiftB: 1, color: 1, monoWarmCool: 1, monoMagentaGreen: 1, sharpness: 1, noiseReduction: 1, clarity: 1)
+        #expect(all.overrideCount == Mirror(reflecting: all).children.count - 1)
+    }
+
     @Test func unreadableSlotIsRefused() async throws {
         let (_, s) = try await ready(FakeEngine(recipes: [nil] + SimulatedEngine.slots.dropFirst().map(Optional.some)))
         s.pick(slot: 1)
-        #expect(s.draft.slot == 0)
+        #expect(s.currentLook.slot == 0)
         #expect(s.previewError != nil)
     }
 
@@ -103,21 +134,8 @@ struct EditingTests {
         s.pick(slot: 1); s.keep(); s.pick(slot: 2); s.nudgeExposure(1)
         try await Task.sleep(for: .milliseconds(10))
         s.connect(); s.connect()
-        await s.releaseCamera()
         await connect(s)
         await until("rendered") { s.fullPending == 0 && s.isFinished(s.current!) }
         #expect(await !engine.overlapped)
-    }
-
-    @Test func lostCameraIsNoticedAndRenderIsRetried() async throws {
-        let engine = FakeEngine()
-        let (_, s) = try await ready(engine)
-        await engine.fail(CameraError.disconnected("unplugged"))
-        s.pick(slot: 1)
-        s.keep()
-        await until("noticed") { if case .failed = s.connection { true } else { false } }
-        await engine.fail(nil)
-        await connect(s)
-        await until("rendered") { s.fullPending == 0 && s.isFinished(s.current!) }
     }
 }

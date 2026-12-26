@@ -15,14 +15,14 @@ Unofficial: not made by, affiliated with or endorsed by FUJIFILM.
 ## Install
 
 Download `Cassini-x.y.z.zip` from [Releases](https://github.com/charlesbeaumont/cassini/releases), unzip it and
-move **Cassini.app** to Applications. Needs macOS 15 or later on Apple Silicon. The app is ad-hoc signed, not
+move **Cassini.app** to Applications. Needs macOS 26 or later on Apple Silicon. The app is ad-hoc signed, not
 notarised: the first time, right-click › Open (or System Settings › Privacy & Security › Open Anyway).
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md). How releases are made: [RELEASING.md](RELEASING.md).
 
 ## Build
 
-Needs macOS 15+ and Swift 6 (the Command Line Tools are enough; Xcode isn't required).
+Needs macOS 26+ and Swift 6.2 (the Command Line Tools are enough; Xcode isn't required).
 
 ```sh
 make open        # build build/Cassini.app and launch it
@@ -45,10 +45,12 @@ make icon        # redraw the icon from Scripts/icon-star.swift
    `~/Pictures/Cassini/<YYYY-MM-DD>/` — photos **new since the last import** (the default; an import that was cut
    short is continued), photos **taken after** a date and time you pick, or **everything** not imported yet.
    Photos are recognised by their RAF: its name and when it was taken. One that was imported before is never
-   downloaded again, so a photo you edited can't be overwritten or duplicated. The card is only read. Capture times come from the camera's clock: keep its date, time and time zone right.
+   downloaded again, so a photo you edited can't be overwritten or duplicated. The card is only
+   read. If the camera is in another mode, Cassini waits and starts as soon as you switch it. Capture times come from
+   the camera's clock: keep its date, time and time zone right.
 2. **Process** (switch the camera to **USB RAW CONV./BACKUP RESTORE**; Cassini notices by itself): pick a day in
-   the sidebar and go through its photos. For each one choose a look (As shot or C1–C7), exposure and any fine
-   settings — all remembered per photo — then **Keep** (⏎) or **Reject** (X). A kept photo with a look is rendered
+   the sidebar and go through its photos. For each one choose a recipe (As shot, C1–C7 or one of your own), exposure and any fine
+   settings — all remembered per photo — then **Keep** (⏎) or **Reject** (X). A kept photo with a recipe is rendered
    full size on the camera in the background, and the result replaces the camera's JPEG in the day's folder (that
    one moves to the Trash). Go back to As shot and the camera's JPEG is put back.
 3. **Send to Photos**: when every photo of the day is decided, **Send to Photos** adds each kept photo to Photos as
@@ -56,6 +58,21 @@ make icon        # redraw the icon from Scripts/icon-star.swift
    photos to the Trash. The day gets a check in the sidebar.
 4. **All Photos** (top of the sidebar) shows every day in one strip. Its **Send to Photos** sends everything that's
    decided and leaves undecided photos for later.
+
+**Recipes** (in the sidebar): choose C1–C7 on the camera or one of your own, and change any setting from its menu: film
+simulation, grain, color chrome, smooth skin, tones, white balance, tint, detail and the name. **+** (`⌘N`) makes a new one,
+**Copy to My Recipes** and **Duplicate** start from an existing one. Changes stay marked **Edited** until you save or upload (`⌘S`) or
+revert them. Photos keep the version they were given. In a photo's Adjust tab, **Save As** keeps your changes as a recipe of
+your own or as changes to the slot; exposure stays with the photo.
+
+The settings are in the order recipe sites use, so you can go down the page while copying one over. Links to three of those
+sites are under the list. Your own recipes can also note the exposure compensation and ISO they're meant for: reminders shown
+with the photo, not applied, and not stored in a camera slot. For a recipe with DR Auto, pick a fixed dynamic range.
+
+**Uploading to the camera**: with the camera in RAW CONV. mode, change one of C1–C7 and click **Upload**, or put one of your
+own in a slot with **Upload to**. A small window asks once, and it's done. Cassini tells you if the camera took a
+setting differently. **Undo** puts back what the slot held, until you go on to something else. Only the X100VI with firmware
+1.10 or 1.31 is written to. A slot set to DR Auto or D Range Priority Auto can't be edited in Cassini.
 
 Tested on an X100VI with firmware 1.31: import of 23 files at about 27 MB/s.
 
@@ -65,13 +82,13 @@ View › Appearance switches between Dark (the default), Light and Match System.
 
 | Key | Does |
 |---|---|
-| `0`–`7` | Look: as shot, or C1–C7 from the camera |
+| `0`–`7` | Recipe: as shot, or C1–C7 from the camera |
 | `←` `→` | Exposure −/+ ⅓ EV (−2…+3) |
 | hold `Space` | Compare with the camera's version |
 | `⏎` | Keep |
 | `X` | Reject (moved to the Trash only when the day is sent) |
 | `U` | Undo the decision |
-| `R` | Reset exposure and fine settings to the look |
+| `R` | Reset exposure and fine settings to the recipe |
 | `↑` `↓` | Previous / next photo |
 
 Right-click a photo in the strip and choose **Show in Finder** to get to its files.
@@ -80,10 +97,11 @@ Right-click a photo in the strip and choose **Show in Finder** to get to its fil
 
 ```
 ~/Pictures/Cassini/2026-12-02/DSCF2041.RAF      as imported
-~/Pictures/Cassini/2026-12-02/DSCF2041.JPG      the camera's JPEG; your final JPEG once you keep it with a look
+~/Pictures/Cassini/2026-12-02/DSCF2041.JPG      the camera's JPEG; your final JPEG once you keep it with a recipe
 
 ~/Library/Application Support/Cassini/
-  Days/2026-12-02.json                          per photo: look, settings, decision, import, sent to Photos
+  Days/2026-12-02.json                          per photo: recipe, settings, decision, import, sent to Photos
+  Recipes.json                                  My Recipes
   Imports.json                                  how far the last complete import got, and photos you removed
 ```
 
@@ -101,6 +119,12 @@ CASSINI_DEMO=1 .build/debug/Cassini             # generated demo photos + the si
 CASSINI_FOLDER=/tmp/lib .build/debug/Cassini    # a different library folder
 ```
 
+## Camera status
+
+Cassini watches the camera all the time, so you never have to press Reconnect: plug it in, switch it off and on, or
+change its mode, and the row at the bottom of the sidebar says what it is now and what to do next. Unplug it during a
+render and the photo is finished when it's back.
+
 ## Camera mode
 
 Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE** and connect a USB-C data cable.
@@ -110,7 +134,7 @@ Tested on an X100VI with firmware 1.31 (2 Dec 2026), 83 MB RAF:
 | Step | Time | Output |
 |---|---|---|
 | Send the RAF to the camera (once per photo) | 2.1 s | |
-| Preview of a look or exposure | 1.5 s | 3888×2592 |
+| Preview of a recipe or exposure | 1.5 s | 3888×2592 |
 | Final render of a kept photo | 2.0 s | 7728×5152 (full size) |
 
 If a render hangs, the app tells you to switch the camera off and on. Your decisions are already saved.

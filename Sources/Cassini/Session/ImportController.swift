@@ -16,6 +16,8 @@ final class ImportController {
         case idle
         /// Asking what to import: since the last import, since a chosen moment, or everything new.
         case choosing
+        /// Ready to go, but the camera isn't in USB CARD READER mode yet. Starts by itself when it is.
+        case waitingForCard
         case connecting
         case listing
         case downloading(ImportProgress)
@@ -36,6 +38,7 @@ final class ImportController {
     /// The moment picked for `.since`.
     var customDate = Date()
     private var waitForCamera = false
+    private var chosenCutoff: CaptureTime?
     var isBusy: Bool {
         switch phase {
         case .connecting, .listing, .downloading: true
@@ -47,7 +50,6 @@ final class ImportController {
     /// Step 1: show the choices, defaulting to "since the last import" when there was one.
     func prepare(index: ImportIndex, lastImportAt: Date?, waitForCamera: Bool) {
         guard !isBusy else { return }
-        task?.cancel()
         self.index = index
         self.lastImportAt = lastImportAt
         scope = index.completeThrough == nil ? .everything : .sinceLast
@@ -68,48 +70,53 @@ final class ImportController {
     /// Step 2: import with the chosen scope.
     func confirm(session: DevelopSession) {
         guard case .choosing = phase else { return }
-        start(session: session, after: cutoff)
+        startOrWait(session: session, after: cutoff)
     }
 
     /// After an import: also get the older photos it left on the card.
-    func importOlder(session: DevelopSession) { start(session: session, after: nil) }
+    func importOlder(session: DevelopSession) { startOrWait(session: session, after: nil) }
 
     /// After an import that was cut short: get the rest.
-    func resume(session: DevelopSession) { start(session: session, after: cutoff) }
+    func resume(session: DevelopSession) { startOrWait(session: session, after: cutoff) }
+
+    private func startOrWait(session: DevelopSession, after: CaptureTime?) {
+        chosenCutoff = after
+        if session.connection == .cardReader || session.preferredEngine != .camera { start(session: session, after: after) } else { phase = .waitingForCard }
+    }
+
+    /// The camera is in USB CARD READER mode.
+    func cardReady(session: DevelopSession) {
+        if phase == .waitingForCard { start(session: session, after: chosenCutoff) }
+    }
+
+    /// The camera is in USB RAW CONV. mode.
+    func cameraReady() {
+        if case .waitingForDevelopMode = phase { phase = .idle }
+    }
 
     private func start(session: DevelopSession, after: CaptureTime?) {
         guard !isBusy, let root = session.root else { return }
-        let waiting = task
-        waiting?.cancel()
         phase = .connecting
         task = Task { @MainActor [self] in
-            await waiting?.value  // it may be trying the camera right now
             // The develop connection holds the camera; let go so the card-reader session can open.
             await session.releaseCamera()
-            let transport = session.cameraEngine.transport
             do {
-                try await transport.open(timeout: .seconds(20))
+                let card = try await session.camera.openCard()
                 phase = .listing
-                // Raw PTP over the shared connection (fuji import-usb --ptp): read-only by construction (ReadOnlyPTP).
-                let result = try await run(PTPCardSource(transport: transport, layout: .standard, route: .usb), session: session, after: after)
-                await transport.close()
+                let result = try await run(card, session: session, after: after)
+                await session.camera.disconnect()
                 guard let result else {
                     phase = .failed("The camera shows no photos. It's probably in USB RAW CONV. mode: switch CONNECTION MODE to USB CARD READER and try again.")
-                    session.connect()
+                    session.takeCameraBack()
                     return
                 }
-                if waitForCamera, result.isComplete, result.photos > 0 {
-                    phase = .waitingForDevelopMode(result)
-                    await waitForDevelopMode(session, result)
-                } else {
-                    phase = .finished(result)
-                    session.connect()
-                }
+                phase = waitForCamera && result.isComplete && result.photos > 0 ? .waitingForDevelopMode(result) : .finished(result)
+                session.takeCameraBack()
             } catch {
-                await transport.close()
+                await session.camera.disconnect()
                 session.open(root)  // whatever did arrive
                 phase = .failed(describe(error))
-                session.connect()
+                session.takeCameraBack()
             }
         }
     }
@@ -123,7 +130,7 @@ final class ImportController {
         let summary: ImportSummary
         do {
             summary = try await PhotoImporter.run(source: source, library: ImportLibrary(root: root), options: options) { event in
-                Task { @MainActor [weak self] in self?.handle(event, source) }
+                Task { @MainActor in self.handle(event, source) }
             }
         } catch {
             await source.close()
@@ -134,7 +141,7 @@ final class ImportController {
 
         let result = ImportResult(summary, source)
         session.open(root)
-        session.store.importFinished(complete: result.isComplete, newest: source.card.newest, card: source.card)
+        session.store.importFinished(complete: result.isComplete, newest: source.card.newest, card: source.sawWholeCard ? source.card : nil)
         // Start on the first new photo that can be developed (has a RAF); else the first new photo.
         let new = Set(summary.saved.map { ($0.file as NSString).deletingPathExtension })
         let arrived = session.photos.filter { new.contains($0.stem) && session.status(of: $0) == .pending }
@@ -142,21 +149,7 @@ final class ImportController {
         return result
     }
 
-    /// Tries the develop connection every few seconds until the camera answers in RAW CONV. mode (or 5 minutes pass).
-    private func waitForDevelopMode(_ session: DevelopSession, _ result: ImportResult) async {
-        let deadline = ContinuousClock.now + .seconds(300)
-        while ContinuousClock.now < deadline, !Task.isCancelled {
-            if await session.tryConnectCamera() {
-                phase = .idle
-                return
-            }
-            try? await Task.sleep(for: .seconds(1))
-        }
-        if !Task.isCancelled { phase = .finished(result) }
-    }
-
     func dismiss() {
-        if case .waitingForDevelopMode = phase { task?.cancel() }
         if !isBusy { phase = .idle }
     }
 

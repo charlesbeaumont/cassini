@@ -19,15 +19,14 @@ struct FilmstripView: View {
                             .contextMenu { Button("Show in Finder", systemImage: "folder") { session.showInFinder(p) } }
                     }
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
             }
             .onChange(of: session.currentID) { _, id in
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
             }
         }
-        .overlay(alignment: .top) { Divider().padding(.horizontal, 28) }
     }
 }
 
@@ -63,13 +62,16 @@ struct FilmstripCell: View {
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5))
             HStack(spacing: 4) {
                 if let day { Text(day).foregroundStyle(.tertiary) }
-                Text(photo.stem)
+                Text(photo.stem).layoutPriority(1)
                 if let look { Text(look).foregroundStyle(.tertiary) }
             }
             .font(.caption2)
             .foregroundStyle(selected ? .primary : .secondary)
             .lineLimit(1)
+            // A long recipe name is cut off instead of pushing the thumbnails apart.
+            .frame(width: day == nil ? 102 : 120)
         }
+        .help(look.map { "\(photo.stem) · \($0)" } ?? photo.stem)
         .task(id: photo.id) { await Thumbnails.shared.load(photo) }
     }
 }

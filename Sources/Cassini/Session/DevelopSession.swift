@@ -10,15 +10,25 @@ enum EngineChoice: String {
 }
 
 enum ConnectionState: Equatable {
-    case disconnected
-    case connecting
+    /// Nothing on USB: unplugged, switched off or asleep.
+    case noCamera
+    /// It just arrived; finding out what mode it's in.
+    case checking
+    /// Ready to render (USB RAW CONV., or the simulator).
     case connected(kind: String)
+    /// USB CARD READER: can import, can't render.
+    case cardReader
+    case otherMode(String)
+    /// An import is using it.
+    case importing
+    /// It has to be switched off and on.
+    case notResponding
+    /// It's there but gave no clear answer; Cassini keeps trying.
     case failed(String)
 }
 
-/// The look and settings of one photo.
+/// The settings of one photo, on top of its look.
 struct Draft: Hashable {
-    var slot: Int = 0
     var adjustments = Adjustments()
 }
 
@@ -26,7 +36,9 @@ struct Draft: Hashable {
 @Observable
 final class DevelopSession {
     static let shared = DevelopSession()
-    var showMore = false
+    /// The settings panel's tab.
+    enum PanelTab: Hashable { case recipes, adjust }
+    var panelTab = PanelTab.recipes
 
     // Library
     private(set) var root: URL?
@@ -36,8 +48,10 @@ final class DevelopSession {
     var currentID: String?
 
     // Camera
-    private(set) var connection: ConnectionState = .disconnected
+    private(set) var connection: ConnectionState = .noCamera
     private(set) var looks: [Look] = [.sooc]
+    /// C1–C7 as last read. They stay when the camera leaves, so the Recipes page keeps showing them.
+    private(set) var cameraSlots: [Look] = []
     private var engine: (any DevelopEngine)?
     var engineKind: String? { if case .connected(let k) = connection { k } else { nil } }
 
@@ -59,10 +73,13 @@ final class DevelopSession {
     let store = LibraryStore()
     let importer = ImportController()
     let sender = SendController()
+    @ObservationIgnored private(set) lazy var recipeEditor = RecipeEditor(self)
+    let slots = SlotController()
     private let queue = JobQueue()
     /// Moves a file to the Trash and says where it went.
     private(set) var trash: (URL) throws -> URL? = { _ in nil }
     var makeSimulator: @MainActor () -> any DevelopEngine = { SimulatedEngine() }
+    var makeCamera: @MainActor () -> any CameraDriver = { CameraEngine() }
     private var cache: [String: NSImage] = [:]
     private var cacheOrder: [String] = []
     private var debounce: Task<Void, Never>?
@@ -143,48 +160,102 @@ final class DevelopSession {
 
     // MARK: Camera
 
-    private var cameraEngineStore: CameraEngine?
     /// One camera connection for the app's lifetime; import and develop share it (two would fight over the device).
-    var cameraEngine: CameraEngine {
-        if let e = cameraEngineStore { return e }
-        let e = CameraEngine()
-        cameraEngineStore = e
-        return e
-    }
+    @ObservationIgnored private(set) lazy var camera: any CameraDriver = makeCamera()
+    @ObservationIgnored private lazy var monitor = CameraMonitor(
+        link: camera.link,
+        check: { [weak self] first in await self?.checkCamera(first) ?? .hung },
+        left: { [weak self] in self?.cameraLeft() })
+    /// The camera (by arrival) whose failed renders have been tried again.
+    @ObservationIgnored private var retriedArrival = 0
+    @ObservationIgnored private var timeouts = 0
     var engineOverride: EngineChoice?
     var preferredEngine: EngineChoice { engineOverride ?? (AppConfig.useSimulator || AppConfig.useDemo ? .simulator : .camera) }
 
-    func connect() { connect(preferredEngine) }
+    /// Starts watching the camera (or starts the simulator). Later calls, from the reconnect button, look again right away
+    /// and re-read C1–C7.
+    func connect() {
+        guard !importer.isBusy else { return }
+        if preferredEngine == .camera {
+            timeouts = 0
+            retriedArrival = 0
+            monitor.start()
+        } else {
+            connectSimulator()
+        }
+    }
 
-    /// Connects once the camera command in progress is done. Ignored during an import, which needs the camera itself,
-    /// and while already connecting.
-    func connect(_ choice: EngineChoice) {
-        guard !importer.isBusy, connection != .connecting else { return }
-        let old = engine
-        letGo(.connecting)
+    private func connectSimulator() {
+        guard connection != .checking else { return }
+        letGo(.checking)
+        let e = makeSimulator()
         Task { @MainActor in
             await queue.perform { [self] in
-                if old !== cameraEngineStore || choice != .camera { await old?.disconnect() }
-                let e: any DevelopEngine = choice == .camera ? cameraEngine : makeSimulator()
-                do {
-                    connected(e, try await e.connect())
-                    banner = nil
-                } catch {
-                    connection = .failed(describe(error))
-                }
+                do { connected(e, try await e.connect(), failedToo: true) } catch { connection = .failed(describe(error)) }
             }
             refreshPreview()
         }
     }
 
-    private func connected(_ e: any DevelopEngine, _ slots: [Look]) {
+    /// For the self-test's screenshots.
+    func pretend(_ state: ConnectionState) { letGo(state); refreshPreview() }
+
+    /// For tests: don't wait between tries.
+    func fastRetries() { monitor.retry = [0.005] }
+
+    /// One look at the camera, after the command in progress. Everything it finds ends up in `connection`.
+    private func checkCamera(_ first: Bool) async -> CameraMonitor.Outcome {
+        let before = connection
+        // While retrying, the status keeps saying what's wrong instead of flickering.
+        if first, engine == nil { connection = .checking }
+        let outcome = await queue.perform { [self] () -> CameraMonitor.Outcome in
+            guard !monitor.isPaused, camera.link.isPresent else { return .hung }  // moved on; the monitor has too
+            let arrival = camera.link.arrival
+            do {
+                let mode = try await camera.identify()
+                guard arrival == camera.link.arrival, camera.link.isPresent else { return .unclear }
+                timeouts = 0
+                switch mode {
+                case .develop(let slots):
+                    connected(camera, slots, failedToo: arrival != retriedArrival)
+                    retriedArrival = arrival
+                    importer.cameraReady()
+                    return .ready
+                case .cardReader:
+                    letGo(.cardReader)
+                    importer.cardReady(session: self)
+                    return .otherMode
+                case .other(let name):
+                    letGo(.otherMode(name))
+                    return .otherMode
+                }
+            } catch {
+                guard camera.link.isPresent else { return .unclear }
+                if case .timeout = error as? CameraError { timeouts += 1 } else { timeouts = 0 }
+                if timeouts >= 3 || isWedge(error) { letGo(.notResponding); return .hung }
+                letGo(.failed(describe(error)))
+                return .unclear
+            }
+        }
+        if connection != before || engine != nil { refreshPreview() }
+        return outcome
+    }
+
+    private func cameraLeft() {
+        timeouts = 0
+        letGo(.noCamera)
+        refreshPreview()
+    }
+
+    private func connected(_ e: any DevelopEngine, _ slots: [Look], failedToo: Bool) {
         engine = e
+        cameraSlots = slots
         looks = [.sooc] + slots
         connection = .connected(kind: e.kind)
         cache = [:]
         cacheOrder = []
         // Kept photos still waiting for their final JPEG (the app was quit, or the camera was away).
-        renderMissing(on: Self.allPhotos)
+        renderMissing(on: Self.allPhotos, failedToo: failedToo)
     }
 
     /// Stops using the camera. Renders still waiting see there's no engine and leave their photos for later.
@@ -199,37 +270,28 @@ final class DevelopSession {
     // MARK: Import (USB CARD READER) → process (USB RAW CONV.)
 
     func startImport() {
-        guard !sender.isBusy else { return }
+        guard !sender.isBusy, !slots.isBusy else { return }
         importer.prepare(index: store.importIndex(photos: photos), lastImportAt: store.lastImportAt, waitForCamera: preferredEngine == .camera)
     }
 
-    /// Frees the camera for an import, after the render or connection attempt in progress.
+    /// Gives the camera to an import, after the render or check in progress.
     func releaseCamera() async {
-        letGo(.disconnected)
+        if preferredEngine == .camera { monitor.pause() }
+        letGo(.importing)
         await queue.perform { [self] in
-            if connection != .disconnected { letGo(.disconnected) }  // an attempt that was still running got through
-            await cameraEngineStore?.disconnect()
+            if preferredEngine == .camera { await camera.disconnect() }
         }
     }
 
-    func tryConnectCamera() async -> Bool {
-        connection = .connecting
-        let ok = await queue.perform { [self] () -> Bool in
-            let e = cameraEngine
-            do {
-                connected(e, try await e.connect(timeout: .seconds(5)))
-                return true
-            } catch {
-                connection = .failed(describe(error))
-                return false
-            }
-        }
-        if ok { refreshPreview() }
-        return ok
+    /// The import is done with the camera.
+    func takeCameraBack() {
+        guard preferredEngine == .camera else { connectSimulator(); return }
+        monitor.resume()
     }
 
     func focus(on p: Photo?) {
         guard let p else { return }
+        recipeEditor.isShown = false
         day = p.dayName
         select(p.id)
     }
@@ -239,23 +301,19 @@ final class DevelopSession {
     var draft: Draft {
         get {
             guard let p = current, let e = entry(of: p) else { return Draft() }
-            return Draft(slot: Look.slot(forLabel: e.look), adjustments: e.adjustments ?? Adjustments())
+            return Draft(adjustments: e.adjustments ?? Adjustments())
         }
-        set {
-            // The look only changes to one the camera has right now. Otherwise the saved one stays, recipe included.
-            let look = newValue.slot == draft.slot ? nil : looks.first { $0.slot == newValue.slot }
-            guard newValue.slot == draft.slot || look != nil else { return }
-            change(look, newValue.adjustments)
-        }
+        set { change(nil, newValue.adjustments) }
     }
 
     private func change(_ look: Look?, _ adjustments: Adjustments) {
         guard let p = current, status(of: p) != .sent else { return }
         store.update(p) { e in
             if let look {
-                e.look = look.label
-                e.lookName = look.slot == 0 ? nil : look.name
+                e.look = look.id
+                e.lookName = look.source == .asShot ? nil : look.name
                 e.recipe = look.recipe
+                e.recipeExtras = look.extras
             }
             e.adjustments = adjustments.isNeutral ? nil : adjustments
             e.error = nil
@@ -271,21 +329,80 @@ final class DevelopSession {
 
     /// The photo's look as saved with it, so it's right without a camera and after a slot on the camera has changed.
     var currentLook: Look {
-        guard let e = current.flatMap(entry(of:)), case let slot = Look.slot(forLabel: e.look), slot != 0 else { return .sooc }
-        return Look(slot: slot, name: e.lookName ?? e.look, recipe: e.recipe)
+        guard let e = current.flatMap(entry(of:)), case let source = Look.source(of: e.look), source != .asShot else { return .sooc }
+        return Look(source: source, name: e.lookName ?? e.look, recipe: e.recipe, extras: e.recipeExtras)
     }
 
-    func pick(slot: Int) {
-        guard !isLocked, let look = looks.first(where: { $0.slot == slot }) else { return }
-        guard slot == 0 || current.map(renderable) == true else {
+    /// The looks to list: the camera's, or without a camera the photo's own, so you can always see what it's set to.
+    var listedLooks: [Look] {
+        guard case .slot = currentLook.source, !looks.contains(where: { $0.id == currentLook.id }) else { return looks }
+        return looks + [currentLook]
+    }
+
+    /// My Recipes, and the photo's own when that one has been deleted since.
+    var listedRecipes: [Look] {
+        let mine = savedRecipes.map(\.look)
+        guard case .saved = currentLook.source, !mine.contains(where: { $0.id == currentLook.id }) else { return mine }
+        return mine + [currentLook]
+    }
+
+    /// The slot on the camera, or your saved recipe, holds something else now than when this photo got it. The photo
+    /// keeps the one it has.
+    var lookHasChanged: Bool {
+        let mine = currentLook
+        guard mine.source != .asShot, let now = (looks + savedRecipes.map(\.look)).first(where: { $0.id == mine.id }) else { return false }
+        return now.recipe != mine.recipe || mine.extras != nil && now.extras != mine.extras
+    }
+
+    /// 0–7: as shot or a slot on the camera.
+    func pick(slot: Int) { if let look = looks.first(where: { $0.slot == slot }) { pick(look) } }
+
+    func pick(_ look: Look) {
+        guard !isLocked else { return }
+        guard look.source == .asShot || current.map(renderable) == true else {
             previewError = current.map { EngineError.noRAF($0.stem).errorDescription ?? "" }
             return
         }
-        guard slot == 0 || look.recipe != nil else {
-            previewError = "\(look.label) uses a setting Cassini can't read yet, so it can't be rendered faithfully."
+        guard look.source == .asShot || look.recipe != nil else {
+            previewError = "\(look.name) uses a setting Cassini can't read yet, so it can't be rendered faithfully."
             return
         }
         change(look, draft.adjustments)
+    }
+
+    // MARK: C1–C7 on the camera
+
+    var canSaveToCamera: Bool { engineKind != nil && engine is any SlotEditor }
+
+    /// Runs `body` with the camera to itself, after the render in progress.
+    func withSlots<T: Sendable>(_ body: @escaping @Sendable (any SlotEditor) async throws -> T) async -> Result<T, any Error> {
+        await queue.perform { [self] () -> Result<T, any Error> in
+            guard let editor = engine as? any SlotEditor else {
+                return .failure(CameraError.invalid("Connect the camera by USB in RAW CONV. mode first."))
+            }
+            do { return .success(try await body(editor)) } catch {
+                let cause: any Error = (error as? SlotInterrupted)?.cause ?? error
+                cameraFailed(cause)
+                refreshPreview()
+                return .failure(error)
+            }
+        }
+    }
+
+    /// A slot as just read from the camera. Photos keep the recipe they have.
+    func slotRead(_ s: SlotSnapshot) {
+        guard engine != nil, let i = cameraSlots.firstIndex(where: { $0.slot == s.slot }) else { return }
+        cameraSlots[i] = Look(snapshot: s)
+        looks = [.sooc] + cameraSlots
+    }
+
+    // MARK: My Recipes
+
+    var savedRecipes: [SavedRecipe] { _ = reviewRevision; return store.recipes }
+
+    func deleteRecipe(_ id: UUID) {
+        store.deleteRecipe(id)
+        reviewRevision += 1
     }
 
     func nudgeExposure(_ steps: Int) {
@@ -424,6 +541,9 @@ final class DevelopSession {
             // Changed or undone while the camera was working: this render is out of date, and a newer one is queued.
             guard store.status(of: p) == .kept, self.finish(of: p) == finish else { return }
             try place(data, finish, p)
+        } catch where isDisconnect(error) {
+            // Not this photo's fault: it's rendered when the camera is back.
+            cameraFailed(error)
         } catch {
             store.update(p) { $0.error = describe(error) }
             banner = "\(p.stem): render failed — \(describe(error))"
@@ -490,16 +610,18 @@ final class DevelopSession {
         Thumbnails.shared.refresh(p)
     }
 
-    /// Kept photos whose final JPEG is still to be made: queue them.
-    func renderMissing(on d: String) {
-        for p in photos(on: d) where store.status(of: p) == .kept { finishPhoto(p) }
+    /// Kept photos whose final JPEG is still to be made: queue them. Ones that failed only when `failedToo`.
+    func renderMissing(on d: String, failedToo: Bool = true) {
+        for p in photos(on: d) where store.status(of: p) == .kept && (failedToo || store.record(for: p)?.error == nil) { finishPhoto(p) }
     }
 
     private func cameraFailed(_ error: any Error) {
         if isWedge(error) {
-            letGo(.failed("The camera stopped answering. Switch it OFF, wait 3 s, switch it ON, then reconnect."))
-        } else if isDisconnect(error) {
-            letGo(.failed(describe(error)))
+            letGo(.notResponding)
+            monitor.stop()
+        } else if isDisconnect(error), preferredEngine == .camera {
+            letGo(.checking)
+            monitor.look()
         }
     }
 
@@ -548,6 +670,7 @@ final class DevelopSession {
         let ev = e.adjustments?.exposure ?? 0
         let evText = ev == 0 ? "" : " " + EV.label(ev).replacingOccurrences(of: " EV", with: "")
         if e.look == "SOOC" { return ev == 0 && !(e.adjustments?.hasOverrides ?? false) ? nil : "Edit" + evText }
+        if case .saved = Look.source(of: e.look) { return (e.lookName ?? "Recipe") + evText }
         return e.look + evText
     }
 

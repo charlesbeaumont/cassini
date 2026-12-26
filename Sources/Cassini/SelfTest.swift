@@ -28,12 +28,12 @@ enum SelfTest {
             }
             let camera = env["CASSINI_ENGINE"] == "camera"
             session.engineOverride = camera ? .camera : .simulator
-            session.connect(camera ? .camera : .simulator)
+            session.connect()
             // Wait for the connection (the camera reads C1–C7 first).
-            for _ in 0..<60 where session.connection == .connecting || session.connection == .disconnected {
+            for _ in 0..<60 where session.connection == .checking || session.connection == .noCamera {
                 try? await Task.sleep(for: .milliseconds(500))
             }
-            print("\(stamp()) connection: \(session.connection) looks: \(session.looks.map { "\($0.label) \($0.name)" })")
+            print("\(stamp()) connection: \(session.connection) looks: \(session.looks.map { $0.title })")
             try? await Task.sleep(for: .seconds(1))
             var n = 0
             for step in script {
@@ -41,9 +41,41 @@ enum SelfTest {
                 case "wait": try? await Task.sleep(for: .seconds(1))
                 case "send-ask": if let d = session.day { session.sender.ask(d, session: session) }
                 case "send-cancel": session.sender.cancel()
-                case "more": session.showMore = true
+                case "more", "adjust": session.panelTab = .adjust
+                case "looks": session.panelTab = .recipes
+                case "state-none": session.pretend(.noCamera)
+                case "state-card": session.pretend(.cardReader)
+                case "state-hung": session.pretend(.notResponding)
+                case "override":
+                    var d = session.draft
+                    d.adjustments.grain = .off
+                    d.adjustments.shadow = 2
+                    d.adjustments.clarity = 3
+                    session.draft = d
+                case "slot-4": session.slots.ask(4)
+                case "slot-5": session.slots.ask(5)
+                case "slot-photo": session.recipeEditor.update(slot: 3, from: session.currentLook, session.draft.adjustments)
+                case "slot-confirm": session.slots.confirm(session: session)
+                case "slot-undo": session.slots.undo(session: session)
+                case "recipes": session.recipeEditor.show()
+                case "photos": session.recipeEditor.isShown = false
+                case "recipe-new": session.recipeEditor.new()
+                case "recipe-c5": session.recipeEditor.selection = "C5"
+                case "recipe-edit":
+                    session.recipeEditor.content?.recipe.shadow = 2
+                    session.recipeEditor.content?.whiteBalance = .kelvin
+                    session.recipeEditor.content?.extras.smoothSkin = .weak
+                case "recipe-mono":
+                    session.recipeEditor.content?.name = "Harbour Morning"
+                    session.recipeEditor.content?.recipe.filmSim = .acrosR
+                    session.recipeEditor.content?.extras.dRangePriority = 1
+                case "recipe-save": session.recipeEditor.save()
+                case "recipe-from": session.recipeEditor.from(session.currentLook, session.draft.adjustments)
+                case "small": NSApp.windows.first { $0.isVisible }?.setContentSize(NSSize(width: 1100, height: 720))
+                case "large": NSApp.windows.first { $0.isVisible }?.setContentSize(NSSize(width: 1512, height: 900))
                 case "all": session.day = DevelopSession.allPhotos
                 case "import-ask": session.startImport()
+                case "import-confirm": session.importer.confirm(session: session)
                 case "import": print("\(stamp()) import started"); session.startImport()
                 case "await-develop":
                     // Until the camera is back in RAW CONV. mode and the import card has closed (5 minutes max).
@@ -64,7 +96,7 @@ enum SelfTest {
                     let t0 = Date()
                     try? await Task.sleep(for: .milliseconds(300))
                     for _ in 0..<600 where session.isRendering { try? await Task.sleep(for: .milliseconds(100)) }
-                    print("\(stamp()) render ready in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s look=\(session.currentLook.label) ev=\(session.draft.adjustments.exposure) error=\(session.previewError ?? "-")")
+                    print("\(stamp()) render ready in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s look=\(session.currentLook.id) ev=\(session.draft.adjustments.exposure) error=\(session.previewError ?? "-")")
                 case "await-queue":
                     let t0 = Date()
                     try? await Task.sleep(for: .milliseconds(300))
@@ -73,7 +105,7 @@ enum SelfTest {
                 case "shot":
                     n += 1
                     snapshot(out.appendingPathComponent(String(format: "%02d.png", n)))
-                    print("shot \(n): import=\(session.importer.phase) conn=\(session.connection) photo=\(session.currentID ?? "-") look=\(session.currentLook.label) ev=\(session.draft.adjustments.exposure) "
+                    print("shot \(n): import=\(session.importer.phase) conn=\(session.connection) photo=\(session.currentID ?? "-") look=\(session.currentLook.id) ev=\(session.draft.adjustments.exposure) "
                           + "rendering=\(session.isRendering) render=\(session.previewIsRender) pending=\(session.day.map { session.tally($0).pending } ?? -1) status=\(session.current.map { session.status(of: $0).rawValue } ?? "-") queue=\(session.fullPending) "
                           + "comparing=\(session.comparing) banner=\(session.banner ?? "-") error=\(session.previewError ?? "-")")
                 default:
@@ -108,9 +140,23 @@ enum SelfTest {
         NSApp.sendEvent(ev)  // the same path as a real key press, so app-level monitors see it
     }
 
+    /// The window as it is on screen, glass included. Drawing the view into a bitmap leaves glass out, and an app may
+    /// always capture its own window.
     private static func snapshot(_ url: URL) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible }), let view = window.contentView?.superview ?? window.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { print("no window to snapshot"); return }
+        guard let main = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent == nil }) else { print("no window to snapshot"); return }
+        if let sheet = main.attachedSheet { capture(sheet, url.deletingPathExtension().appendingPathExtension("sheet.png")) }
+        capture(main, url)
+    }
+
+    private static func capture(_ window: NSWindow, _ url: URL) {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+           let cg = unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0)?.takeRetainedValue() {
+            try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
+        print("window capture unavailable; drawing the view instead (no glass)")
+        guard let view = window.contentView?.superview ?? window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
