@@ -6,6 +6,10 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+See a recipe on your own photos while you design it, and go through what you're keeping once more before you send it.
+
 ### Added
 - **Preview a recipe while you design it.** The Recipes page shows it on three random photos from your library, rendered by the
   camera after every change. Shuffle picks other photos.
@@ -86,6 +90,7 @@ camera, rendered by the camera's own processor through [FujiKit](https://github.
 - Apple Silicon only; ad-hoc signed, not notarised: the first launch needs right-click › Open.
 - The camera's two USB modes can't be switched from the Mac: change CONNECTION MODE on the camera.
 
-[Unreleased]: https://github.com/charlesbeaumont/cassini/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/charlesbeaumont/cassini/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/charlesbeaumont/cassini/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/charlesbeaumont/cassini/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/charlesbeaumont/cassini/releases/tag/v0.1.0
