@@ -5,7 +5,7 @@ let package = Package(
     name: "Cassini",
     platforms: [.macOS(.v26)],
     dependencies: [
-        .package(url: "https://github.com/maam00/fujikit.git", from: "0.2.1"),
+        .package(url: "https://github.com/maam00/fujikit.git", exact: "0.9.0"),
     ],
     targets: [
         .executableTarget(

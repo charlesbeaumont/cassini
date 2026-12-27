@@ -10,6 +10,8 @@ final class FakeBody: PTPTransport, @unchecked Sendable {
     struct State {
         var slots: [Int: Slot] = [:]
         var cursor = 1
+        /// Answers OK and stays on the slot it's on.
+        var stuck = false
         var firmware = "1.31", serial = "TEST0001"
         /// Names and settings written, the slot cursor aside.
         var writes: [(slot: Int, id: UInt16)] = []
@@ -55,12 +57,16 @@ final class FakeBody: PTPTransport, @unchecked Sendable {
             }
             let id = UInt16(params[0])
             guard let data = dataOut else {
+                if id == FujiProp.slot { return PTPResult(code: ok, data: PTPPack.u16(s.cursor)) }
                 let slot = s.slots[s.cursor]!
                 var v = id == FujiProp.name ? slot.name : slot.props[id]
                 if id == FujiProp.dynamicRange, slot.props[FujiProp.dRangePriority] != PTPPack.u16(0) { v = PTPPack.u16(0xFFFF) }
                 return v.map { PTPResult(code: ok, data: $0) } ?? PTPResult(code: no)
             }
-            if id == FujiProp.slot { s.cursor = Int(data[data.startIndex]); return PTPResult(code: ok) }
+            if id == FujiProp.slot {
+                if !s.stuck { s.cursor = Int(data[data.startIndex]) }
+                return PTPResult(code: ok)
+            }
             if let n = s.unplugAfter, s.writes.count >= n { throw CameraError.disconnected("cable pulled") }
             if s.refuse.contains(id) { return PTPResult(code: no) }
             func value(_ id: UInt16) -> Int { s.slots[s.cursor]!.props[id].map { RawProp(id: id, bytes: $0).intValue ?? 0 } ?? 0 }
@@ -211,6 +217,17 @@ struct SlotTests {
         let (_, s) = try await ready(body)
         await put(harbour, 4, s)
         #expect(failure(s)?.contains("1.99") == true && !s.slots.canUndo && body.writes.isEmpty)
+    }
+
+    /// The camera stays on another slot than the one asked for: that one must not be overwritten.
+    @Test func wrongSlotIsNeverWritten() async throws {
+        let body = FakeBody()
+        let (_, s) = try await ready(body)
+        let before = body.slots
+        body.change { $0.cursor = 2; $0.stuck = true }
+        await put(harbour, 4, s)
+        #expect(failure(s) != nil && !s.slots.canUndo)
+        #expect(body.writes.isEmpty && body.slots == before)
     }
 
     /// What the camera holds now counts, not what was read when it was connected.

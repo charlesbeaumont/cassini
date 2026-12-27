@@ -6,6 +6,10 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+### Changed
+- Before a recipe is uploaded, Cassini checks that the camera is really on the slot you picked. If it isn't, nothing is written.
+- Updated to FujiKit 0.9.0.
+
 ## [0.3.0] - 2026-12-26
 
 See a recipe on your own photos while you design it, and go through what you're keeping once more before you send it.
