@@ -16,6 +16,7 @@ Why Cassini works the way it does. Read the ones about the part you're changing 
 | [0010](0010-one-key-per-decision.md) | Work from the keyboard, compare by switching | Accepted | 2026-12-27 | Photo view |
 | [0011](0011-private-by-design.md) | Keep people's photos and data private | Accepted | 2026-12-03 | Privacy, repository |
 | [0012](0012-pin-and-read-fujikit.md) | Pin FujiKit and read every update | Accepted | 2026-12-27 | Dependencies, releases |
+| [0013](0013-signed-on-one-mac.md) | Sign releases on the maintainer's Mac | Accepted | 2026-12-28 | Releases, repository |
 
 ## How this works
 

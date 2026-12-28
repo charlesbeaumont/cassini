@@ -15,6 +15,8 @@ that GitHub release's notes, so write each entry for someone reading the release
 ### Changed
 - Before a recipe is uploaded, Cassini checks that the camera is really on the slot you picked. If it isn't, nothing is written.
 - Updated to FujiKit 0.9.0.
+- Cassini is signed and checked by Apple, so macOS opens it without a warning. After this update it asks for the camera and
+  Photos once more, and the window and panels start in their standard position. Your photos and recipes stay as they are.
 
 ## [0.3.0] - 2026-12-26
 

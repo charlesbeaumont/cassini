@@ -16,8 +16,9 @@ an issue that only says you found a security problem, without details.
 
 ## Check a download
 
-Releases are built by GitHub from the tagged source, but not notarised by Apple. Each one comes with a SHA-256 file. With both files in
-the same folder:
+From 0.4.0 on, releases are signed with a Developer ID certificate and checked by Apple, so macOS refuses a copy that was changed.
+They're built on the maintainer's Mac ([why](docs/adr/0013-signed-on-one-mac.md)). Each one also comes with a SHA-256 file. With both
+files in the same folder:
 
 ```sh
 shasum -a 256 -c Cassini-*.zip.sha256

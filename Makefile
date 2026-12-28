@@ -1,16 +1,16 @@
 # Cassini — build, bundle and run.
 #
-#   make app      build/Cassini.app (release, icon, Info.plist, ad-hoc signed)
+#   make app      build/Cassini.app (release, icon, Info.plist, signed)
 #   make open     build the app and launch it
-#   make zip      build/Cassini-<version>.zip to share
 #   make run      debug build, run from the terminal
 #   make selftest demo photos + simulator + scripted key presses; window snapshots in ./selftest-out
 #   make icon     redraw Resources/AppIcon-1024.png and Resources/AppIcon.icns
 #
 # Releasing (see RELEASING.md):
 #   make bump V=0.2.0   set the version in Info.plist (and bump the build number)
-#   make dist           build/Cassini-<version>.zip + .sha256, what a GitHub release ships
+#   make dist           build/Cassini-<version>.zip + .sha256, signed and checked by Apple
 #   make notes          print this version's CHANGELOG section (the release notes)
+#   make publish        put the files from `make dist` on GitHub as a release
 #   make install        copy build/Cassini.app to /Applications
 #
 # Info.plist is also embedded into the bare binary (linker section), the same way FujiKit's `fuji` CLI does it, so
@@ -23,7 +23,14 @@ PLIST_FLAGS := -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlink
 BUILD       := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Sources/Cassini/Info.plist)
 NEXT_BUILD  := $(shell echo $$(( $(BUILD) + 1 )))
 
-.PHONY: build test release app open zip dist notes bump install run selftest icon clean
+# Signed with this Mac's Developer ID certificate if it has one, otherwise ad hoc, which is enough to run it on this Mac.
+DEVELOPER_ID := $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application/ {print $$2; exit}')
+CODESIGN     := codesign --force --options runtime --entitlements Resources/Cassini.entitlements --sign $(or $(DEVELOPER_ID),-)
+# The login for Apple's check, saved with `xcrun notarytool store-credentials notary`.
+NOTARY       ?= notary
+ZIP          := build/Cassini-$(VERSION).zip
+
+.PHONY: build test release app open dist notes publish bump install run selftest icon clean
 build:
 	swift build $(PLIST_FLAGS)
 
@@ -41,22 +48,37 @@ app: release
 	cp "$(PLIST)" build/Cassini.app/Contents/Info.plist
 	cp Resources/AppIcon.icns build/Cassini.app/Contents/Resources/AppIcon.icns
 	printf 'APPL????' > build/Cassini.app/Contents/PkgInfo
-	codesign --force --sign - --timestamp=none build/Cassini.app
+	$(CODESIGN) --timestamp=none build/Cassini.app
 	@echo "built build/Cassini.app $(VERSION)"
 
 open: app
 	open build/Cassini.app
 
-zip: app
-	cd build && ditto -c -k --keepParent Cassini.app Cassini-$(VERSION).zip
-	@echo "built build/Cassini-$(VERSION).zip"
-
-dist: zip
+# What people download. Apple checks it (notarisation), and its approval is attached to the app, so it opens without a warning.
+# The .source file remembers which commit it was built from, for `make publish`.
+dist: app
+	@test -n "$(DEVELOPER_ID)" || (echo "No Developer ID Application certificate on this Mac, see RELEASING.md" && exit 1)
+	$(CODESIGN) --timestamp build/Cassini.app
+	codesign --verify --strict build/Cassini.app
+	ditto -c -k --keepParent build/Cassini.app build/for-apple.zip
+	xcrun notarytool submit build/for-apple.zip --keychain-profile "$(NOTARY)" --wait
+	xcrun stapler staple build/Cassini.app
+	spctl --assess --type execute build/Cassini.app
+	ditto -c -k --keepParent build/Cassini.app $(ZIP)
 	cd build && shasum -a 256 Cassini-$(VERSION).zip > Cassini-$(VERSION).zip.sha256
-	@cat build/Cassini-$(VERSION).zip.sha256
+	git describe --tags --always --dirty > $(ZIP).source
+	@cat $(ZIP).sha256
 
 notes:
 	@Scripts/release-notes.sh $(VERSION)
+
+# Only a zip built from the tag itself, without other changes. The tag has to be on GitHub already.
+publish:
+	@test "$$(cat $(ZIP).source)" = "v$(VERSION)" || (echo "Tag v$(VERSION) first, then run make dist again." && exit 1)
+	cd build && shasum -a 256 -c Cassini-$(VERSION).zip.sha256
+	Scripts/release-notes.sh $(VERSION) > build/notes.md
+	test -s build/notes.md
+	gh release create v$(VERSION) $(ZIP) $(ZIP).sha256 --title "Cassini $(VERSION)" --notes-file build/notes.md --verify-tag
 
 # make bump V=0.2.0 — the version a release will carry; the build number goes up by one.
 bump:

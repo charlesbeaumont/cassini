@@ -15,19 +15,29 @@ CI builds every push to `main`.
 2. **Changelog**: rename `## [Unreleased]` to `## [0.2.0] - YYYY-MM-DD`, add a fresh empty `## [Unreleased]` above it,
    and update the compare links at the bottom. `make notes` shows what the release page will say.
 3. **Check locally**: `make app`, then use `build/Cassini.app` for a real import, process, send and recipe upload.
-4. **Commit and tag**:
+4. **Commit and tag**, on `main`:
    ```sh
    git commit -am "Release 0.2.0"
    git tag -a v0.2.0 -m "Cassini 0.2.0"
+   ```
+5. **Build**: `make dist`. It signs the app, waits for Apple's check and makes the zip.
+6. **Push**, and wait until the checks on GitHub pass:
+   ```sh
    git push origin main v0.2.0
    ```
-5. **GitHub** builds the zip and publishes the release (`.github/workflows/release.yml`). It refuses if the tag
-   doesn't match Info.plist or the changelog has no section for the version.
-6. **Install**: quit Cassini, then `make install` (copies `build/Cassini.app` to `/Applications`), or download the
-   zip from the release page.
+7. **Publish**: `make publish`. It refuses a build that isn't exactly the tagged commit, or a version without a changelog section.
+8. **Install**: quit Cassini, then `make install`, or download the zip from the release page.
 
 ## Signing
 
-The app is ad-hoc signed, not notarised (that needs a paid Apple Developer account). A downloaded copy is quarantined
-by macOS: try to open it once, then use System Settings › Privacy & Security › Open Anyway. A build made on
-this Mac (`make install`) isn't quarantined.
+Only the Mac that makes releases needs this ([why](docs/adr/0013-signed-on-one-mac.md)). Once:
+
+1. Create a **Developer ID Application** certificate at
+   [developer.apple.com](https://developer.apple.com/account/resources/certificates/list) and install it. The Makefile finds it by itself.
+2. Create an app-specific password at [account.apple.com](https://account.apple.com) and save the login in the keychain:
+   ```sh
+   xcrun notarytool store-credentials notary
+   ```
+
+Never put the certificate, the password or the team ID in the repository or in GitHub's secrets. Without a certificate,
+`make app` signs ad hoc, which is enough on your own Mac.

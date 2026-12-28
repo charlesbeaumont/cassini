@@ -25,8 +25,7 @@ No account, no tracking, no network connections.
 ## Install
 
 1. Download the zip from [Releases](https://github.com/charlesbeaumont/cassini/releases/latest), unzip it and move Cassini to Applications.
-2. Open it. macOS blocks it the first time, because the app isn't notarised by Apple.
-3. Go to **System Settings › Privacy & Security** and click **Open Anyway**.
+2. Open it. The app is signed and checked by Apple.
 
 macOS then asks for access to the camera, which is how it treats cameras on USB.
 
