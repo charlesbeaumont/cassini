@@ -6,6 +6,12 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+### Added
+- **Before and after.** Press Space to switch between the photo as shot and your version, or hold it for a quick look. It
+  works for kept photos too, without the camera.
+- **Copy settings to other photos.** Press C to copy a photo's recipe, changes and exposure, and V to use them on another photo.
+  The same buttons are in the settings panel.
+
 ### Changed
 - Before a recipe is uploaded, Cassini checks that the camera is really on the slot you picked. If it isn't, nothing is written.
 - Updated to FujiKit 0.9.0.

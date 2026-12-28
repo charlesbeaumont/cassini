@@ -63,7 +63,10 @@ final class DevelopSession {
     private(set) var previewIsRender = false
     private(set) var isRendering = false
     private(set) var previewError: String?
-    var comparing = false
+    /// The current photo as the camera made it, once there's a render to compare it with.
+    private var before: (id: String, image: NSImage)?
+    private var wantsBefore = false
+    @ObservationIgnored private var spaceDown: (at: TimeInterval, was: Bool)?
 
     // Status
     private(set) var banner: String?
@@ -150,7 +153,9 @@ final class DevelopSession {
 
     private func go(to id: String?) {
         currentID = id
-        comparing = false
+        wantsBefore = false
+        spaceDown = nil
+        before = nil
         refreshPreview()
     }
 
@@ -337,6 +342,7 @@ final class DevelopSession {
     private func change(_ look: Look?, _ adjustments: Adjustments) {
         guard let p = current, status(of: p) != .sent else { return }
         lastDecision = nil
+        wantsBefore = false
         store.update(p) { e in
             if let look {
                 e.look = look.id
@@ -397,6 +403,36 @@ final class DevelopSession {
             return
         }
         change(look, draft.adjustments)
+    }
+
+    // MARK: Copy settings to other photos
+
+    /// Everything you set on the photo you copied from: the recipe itself, the changes and the exposure.
+    struct CopiedSettings {
+        var look: Look
+        var adjustments: Adjustments
+        var title: String { look.name + (adjustments.exposure == 0 ? "" : " " + EV.label(adjustments.exposure)) + (adjustments.hasOverrides ? " · edited" : "") }
+    }
+    private(set) var copied: CopiedSettings?
+
+    /// C. Also from a photo that's already in Photos.
+    func copySettings() {
+        guard current != nil else { return }
+        let c = CopiedSettings(look: currentLook, adjustments: draft.adjustments)
+        copied = c
+        flash(Toast(text: "Settings copied · \(c.title)", icon: "doc.on.doc", tint: .undecided))
+    }
+
+    var canPasteSettings: Bool { copied != nil && !isLocked && engine != nil && current.map(renderable) == true }
+
+    /// V: this photo gets exactly the copied settings, in place of its own. The decision stays.
+    func pasteSettings() {
+        guard let copied else {
+            flash(Toast(text: "Nothing copied yet · press C on a photo first", icon: "doc.on.doc", tint: .undecided))
+            return
+        }
+        guard canPasteSettings else { return }
+        change(copied.look, copied.adjustments)
     }
 
     /// Runs `body` with the camera, after the photo you're looking at and before final renders of kept photos. Only the
@@ -487,6 +523,7 @@ final class DevelopSession {
         if let img = cache[key] { show(img, isRender: true); return }
         if preview == nil { preview = original(p); previewIsRender = false }
         isRendering = true
+        if before?.id != p.id { loadBefore(p) }  // ready by the time the render is
         debounce = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled, let self else { return }
@@ -498,6 +535,36 @@ final class DevelopSession {
         preview = image
         previewIsRender = isRender
         isRendering = false
+        if isRender, let p = current, before?.id != p.id { loadBefore(p) }
+    }
+
+    // MARK: Before and after
+
+    var canCompare: Bool { previewIsRender && before != nil }
+    /// The camera's version is on screen instead of yours.
+    var showsBefore: Bool { canCompare && wantsBefore }
+    var shownImage: NSImage? { showsBefore ? before?.image : preview }
+
+    /// Space switches between before and after. Held down, it switches back on release.
+    func compareKey(down: Bool, at time: TimeInterval) {
+        if down {
+            guard canCompare else { return }
+            spaceDown = (time, showsBefore)
+            wantsBefore = !showsBefore
+        } else if let s = spaceDown {
+            if time - s.at > 0.4 { wantsBefore = s.was }
+            spaceDown = nil
+        }
+    }
+
+    /// Decoded ahead of time, so switching is instant.
+    private func loadBefore(_ p: Photo) {
+        guard let data = originalData(p) else { return }
+        Task { @MainActor [weak self] in
+            let image = await Task.detached(priority: .userInitiated) { RAFPreview.decode(data) }.value
+            guard let self, let image, currentID == p.id, before?.id != p.id else { return }
+            before = (p.id, NSImage(cgImage: image, size: .zero))
+        }
     }
 
     private func renderPreview(_ p: Photo, _ key: String) async {
@@ -523,11 +590,13 @@ final class DevelopSession {
     }
 
     /// The photo as the camera made it. Once a render has taken the JPEG's place, that's the preview inside the RAF.
-    func original(_ p: Photo) -> NSImage? {
+    func original(_ p: Photo) -> NSImage? { originalData(p).flatMap(NSImage.init(data:)) }
+
+    private func originalData(_ p: Photo) -> Data? {
         let e = store.record(for: p)
-        if e?.rendered == nil, let j = p.jpeg { return NSImage(contentsOf: j) }
-        if let r = p.raf, let jpg = RAFPreview.jpeg(r) { return NSImage(data: jpg) }
-        return e?.originalInTrash.flatMap(NSImage.init(contentsOfFile:))
+        if e?.rendered == nil, let j = p.jpeg { return try? Data(contentsOf: j) }
+        if let r = p.raf, let jpg = RAFPreview.jpeg(r) { return jpg }
+        return e?.originalInTrash.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
     }
 
     // MARK: Decisions

@@ -5,6 +5,7 @@
 // The session never calls an engine concurrently (see JobQueue): the camera wedges when commands overlap.
 import FujiKit
 import Foundation
+import ImageIO
 
 protocol DevelopEngine: AnyObject, Sendable {
     /// "camera" or "simulated"; stored with every decision.
@@ -53,6 +54,13 @@ enum RAFPreview {
     static func jpeg(_ raf: URL) -> Data? {
         // Mapped, so only the preview's few MB are read, not the whole 87 MB file.
         (try? Data(contentsOf: raf, options: .mappedIfSafe)).flatMap(RAFHeader.embeddedJPEG)
+    }
+
+    /// Upright, and at most as large as the JPEG in a RAF.
+    static func decode(_ jpeg: Data) -> CGImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 4416, kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        return CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
     }
 }
 

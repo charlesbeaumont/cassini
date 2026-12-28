@@ -36,7 +36,17 @@ struct InspectorView: View {
             exposure(canRender)
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
-            Text("⏎ keep · X reject · U undo · 0–7 recipe · ← → exposure\n↑ ↓ photo · hold Space to compare · R reset")
+            HStack(spacing: 4) {
+                Button("Copy Settings") { session.copySettings() }
+                    .help("C · copy this photo's recipe, changes and exposure")
+                Button("Paste Settings") { session.pasteSettings() }
+                    .help(session.copied.map { "V · \($0.title)" } ?? "V · copy the settings of a photo first")
+                    .disabled(!session.canPasteSettings)
+            }
+            .buttonStyle(.accessoryBar)
+            .buttonBorderShape(.capsule)
+            .padding(.top, 8)
+            Text("⏎ keep · X reject · U undo · 0–7 recipe · ← → exposure\n↑ ↓ photo · Space before/after · C copy · V paste · R reset")
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

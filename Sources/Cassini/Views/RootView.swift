@@ -89,8 +89,8 @@ enum KeyMonitor {
         else { return false }
         if e.window?.firstResponder is NSTextView { return false }
         if !e.modifierFlags.intersection([.command, .option, .control]).isEmpty { return false }
-        if e.keyCode == 49 { // space: hold to compare with the camera JPEG
-            if e.type == .keyDown, !e.isARepeat { session.comparing = true } else if e.type == .keyUp { session.comparing = false }
+        if e.keyCode == 49 { // space: before and after
+            if !(e.type == .keyDown && e.isARepeat) { session.compareKey(down: e.type == .keyDown, at: e.timestamp) }
             return true
         }
         guard e.type == .keyDown else { return false }
@@ -107,6 +107,8 @@ enum KeyMonitor {
             case "x": session.reject()
             case "u": session.undo()
             case "r": session.resetAdjustments()
+            case "c": session.copySettings()
+            case "v": session.pasteSettings()
             case "j": session.step(1)
             case "k": session.step(-1)
             default: return false

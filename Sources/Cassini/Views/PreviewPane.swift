@@ -45,10 +45,9 @@ struct PreviewPane: View {
 
     var body: some View {
         let p = session.current
-        let showJPEG = session.comparing && session.previewIsRender
         VStack(spacing: 10) {
             ZStack {
-                if let p, let img = showJPEG ? session.original(p) : session.preview {
+                if let p, let img = session.shownImage {
                     Image(nsImage: img)
                         .resizable()
                         .interpolation(.high)
@@ -57,7 +56,7 @@ struct PreviewPane: View {
                         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                         .opacity(session.status(of: p) == .rejected ? 0.45 : 1)
                         .overlay(alignment: .topTrailing) {
-                            if session.isRendering && !showJPEG {
+                            if session.isRendering && !session.showsBefore {
                                 ProgressView()
                                     .controlSize(.small)
                                     .padding(8)
@@ -71,7 +70,7 @@ struct PreviewPane: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let p { DecisionBar(photo: p, showJPEG: showJPEG) }
+            if let p { DecisionBar(photo: p) }
         }
         .padding(.horizontal, 24)
         .padding(.top, 8)
@@ -127,7 +126,6 @@ private struct NothingShown: View {
 struct DecisionBar: View {
     @Environment(DevelopSession.self) private var session
     let photo: Photo
-    let showJPEG: Bool
 
     var body: some View {
         let status = session.status(of: photo)
@@ -165,7 +163,7 @@ struct DecisionBar: View {
     }
 
     private func detail(_ status: ReviewStatus) -> String {
-        if showJPEG { return "camera JPEG — release Space to see the recipe" }
+        if session.showsBefore { return "As shot" }
         let look = session.currentLook
         let ev = session.draft.adjustments.exposure
         var parts = [look.title]

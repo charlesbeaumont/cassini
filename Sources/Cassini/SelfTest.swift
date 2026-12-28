@@ -116,7 +116,7 @@ enum SelfTest {
                     snapshot(out.appendingPathComponent(String(format: "%02d.png", n)))
                     print("shot \(n): import=\(session.importer.phase) conn=\(session.connection) photo=\(session.currentID ?? "-") look=\(session.currentLook.id) ev=\(session.draft.adjustments.exposure) "
                           + "rendering=\(session.isRendering) render=\(session.previewIsRender) pending=\(session.day.map { session.tally($0).pending } ?? -1) status=\(session.current.map { session.status(of: $0).rawValue } ?? "-") queue=\(session.fullPending) "
-                          + "comparing=\(session.comparing) banner=\(session.banner ?? "-") error=\(session.previewError ?? "-")")
+                          + "before=\(session.showsBefore) banner=\(session.banner ?? "-") error=\(session.previewError ?? "-")")
                 default:
                     press(step)
                     try? await Task.sleep(for: .milliseconds(150))
