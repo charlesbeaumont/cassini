@@ -6,3 +6,5 @@ selftest-out/
 xcuserdata/
 DerivedData/
 .DS_Store
+# Working notes: plans, tasks, audits
+.context/

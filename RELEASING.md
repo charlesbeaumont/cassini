@@ -14,7 +14,7 @@ CI builds every push to `main`.
 1. **Version**: `make bump V=0.2.0` (sets `CFBundleShortVersionString` and raises the build number).
 2. **Changelog**: rename `## [Unreleased]` to `## [0.2.0] - YYYY-MM-DD`, add a fresh empty `## [Unreleased]` above it,
    and update the compare links at the bottom. `make notes` shows what the release page will say.
-3. **Check locally**: `make app`, then use `build/Cassini.app` for a real import, process and send.
+3. **Check locally**: `make app`, then use `build/Cassini.app` for a real import, process, send and recipe upload.
 4. **Commit and tag**:
    ```sh
    git commit -am "Release 0.2.0"
@@ -29,5 +29,5 @@ CI builds every push to `main`.
 ## Signing
 
 The app is ad-hoc signed, not notarised (that needs a paid Apple Developer account). A downloaded copy is quarantined
-by macOS: open it once with right-click › Open, or System Settings › Privacy & Security › Open Anyway. A build made on
+by macOS: try to open it once, then use System Settings › Privacy & Security › Open Anyway. A build made on
 this Mac (`make install`) isn't quarantined.
