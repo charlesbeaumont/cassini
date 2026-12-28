@@ -17,7 +17,9 @@ struct CameraSlots: Sendable {
 
     func read(_ n: Int) async throws -> SlotSnapshot {
         let info = await camera.deviceInfo
-        guard CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) == .verified else {
+        // FujiKit has verified more models, but Cassini's menus and settings are the X100VI's.
+        guard CameraCompatibility.modelKey(info.model) == "X100VI",
+              CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) == .verified else {
             throw CameraError.invalid("Uploading isn't verified for the \(info.model) with firmware \(info.deviceVersion), so Cassini doesn't write to it.")
         }
         return try await camera.readSlot(n)

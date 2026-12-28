@@ -12,7 +12,7 @@ final class FakeBody: PTPTransport, @unchecked Sendable {
         var cursor = 1
         /// Answers OK and stays on the slot it's on.
         var stuck = false
-        var firmware = "1.31", serial = "TEST0001"
+        var model = "X100VI", firmware = "1.31", serial = "TEST0001"
         /// Names and settings written, the slot cursor aside.
         var writes: [(slot: Int, id: UInt16)] = []
         var refuse: Set<UInt16> = []
@@ -52,7 +52,7 @@ final class FakeBody: PTPTransport, @unchecked Sendable {
             let ok = PTP.Response.ok, no = PTP.Response.generalError
             if operation == PTP.Op.getDeviceInfo {
                 var i = PTPDeviceInfo()
-                (i.model, i.deviceVersion, i.serialNumber, i.properties) = ("X100VI", s.firmware, s.serial, [FujiProp.slot])
+                (i.model, i.deviceVersion, i.serialNumber, i.properties) = (s.model, s.firmware, s.serial, [FujiProp.slot])
                 return PTPResult(code: ok, data: i.encoded())
             }
             let id = UInt16(params[0])
@@ -217,6 +217,15 @@ struct SlotTests {
         let (_, s) = try await ready(body)
         await put(harbour, 4, s)
         #expect(failure(s)?.contains("1.99") == true && !s.slots.canUndo && body.writes.isEmpty)
+    }
+
+    /// FujiKit writes to this one, Cassini doesn't.
+    @Test func otherModelIsNeverWritten() async throws {
+        let body = FakeBody()
+        body.change { $0.model = "X-T4"; $0.firmware = "2.12" }
+        let (_, s) = try await ready(body)
+        await put(harbour, 4, s)
+        #expect(failure(s)?.contains("X-T4") == true && !s.slots.canUndo && body.writes.isEmpty)
     }
 
     /// The camera stays on another slot than the one asked for: that one must not be overwritten.
