@@ -20,7 +20,8 @@ CI builds every push to `main`.
    git commit -am "Release 0.2.0"
    git tag -a v0.2.0 -m "Cassini 0.2.0"
    ```
-5. **Build**: `make dist`. It signs the app, waits for Apple's check and makes the zip.
+5. **Build**: `make dist`. It signs the app, waits for Apple's check and makes the zip. It stops if the app contains paths from
+   your home folder.
 6. **Push**, and wait until the checks on GitHub pass:
    ```sh
    git push origin main v0.2.0

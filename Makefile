@@ -41,10 +41,12 @@ test:
 release:
 	swift build -c release $(PLIST_FLAGS)
 
+# Without debug information (strip), which would hold the paths of the source files on this Mac.
 app: release
 	rm -rf build/Cassini.app
 	mkdir -p build/Cassini.app/Contents/MacOS build/Cassini.app/Contents/Resources
 	cp .build/release/Cassini build/Cassini.app/Contents/MacOS/Cassini
+	strip -S build/Cassini.app/Contents/MacOS/Cassini
 	cp "$(PLIST)" build/Cassini.app/Contents/Info.plist
 	cp Resources/AppIcon.icns build/Cassini.app/Contents/Resources/AppIcon.icns
 	printf 'APPL????' > build/Cassini.app/Contents/PkgInfo
@@ -58,6 +60,7 @@ open: app
 # The .source file remembers which commit it was built from, for `make publish`.
 dist: app
 	@test -n "$(DEVELOPER_ID)" || (echo "No Developer ID Application certificate on this Mac, see RELEASING.md" && exit 1)
+	@! grep -rqF "$(HOME)" build/Cassini.app || (echo "The app contains paths from your home folder." && exit 1)
 	$(CODESIGN) --timestamp build/Cassini.app
 	codesign --verify --strict build/Cassini.app
 	ditto -c -k --keepParent build/Cassini.app build/for-apple.zip
