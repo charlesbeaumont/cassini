@@ -6,7 +6,7 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-28
+## [0.4.0] - 2026-12-29
 
 ### Added
 - **Before and after.** Press Space to switch between the photo as shot and your version, or hold it for a quick look. It
