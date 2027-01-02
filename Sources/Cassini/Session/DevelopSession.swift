@@ -129,6 +129,9 @@ final class DevelopSession {
     /// The day's photos the filter lets through: the film strip, and what ↑ and ↓ go through.
     var shownPhotos: [Photo] { filter == .all ? dayPhotos : dayPhotos.filter { filter.shows(status(of: $0)) } }
 
+    /// A click on All, To Decide, Kept or Rejected.
+    func toggleFilter(_ choice: PhotoFilter) { setFilter(filter.toggling(choice)) }
+
     /// Stays on the photo you're looking at when it's still shown.
     func setFilter(_ f: PhotoFilter) {
         guard f != filter else { return }
@@ -177,15 +180,16 @@ final class DevelopSession {
     }
 
     /// After a decision on `p`. Normally the next undecided photo of the day (wrapping), or stay put when everything is
-    /// decided. While reviewing kept or rejected photos, the next one of those. `list` is what was shown before the decision.
+    /// decided. While reviewing only kept or rejected photos, the next one of those. `list` is what was shown before the decision.
     private func advance(from p: Photo, in list: [Photo]) {
         guard let i = list.firstIndex(where: { $0.id == p.id }) else { return }
         let later = list[(i + 1)...], earlier = list[..<i]
         let stay = filter.shows(store.status(of: p)) ? p : nil
-        switch filter {
-        case .all, .undecided:
-            go(to: ((Array(later) + earlier).first { store.status(of: $0) == .pending } ?? stay)?.id)
-        case .kept, .rejected:
+        if filter.shows(.pending), let next = (Array(later) + earlier).first(where: { store.status(of: $0) == .pending }) {
+            go(to: next.id)
+        } else if filter.shows(.pending), let stay {
+            go(to: stay.id)
+        } else {
             go(to: (later.first ?? stay ?? earlier.last)?.id)
         }
     }
@@ -657,7 +661,7 @@ final class DevelopSession {
         lastDecision = nil
         store.update(p) { e in e.status = .pending; e.decidedAt = nil }
         reviewRevision += 1
-        if filter == .all { refreshPreview(); return }
+        if filter.shows(.pending) { refreshPreview(); return }
         flash(Toast(text: "\(p.stem) moved to To Decide", icon: "circle", tint: .undecided))
         advance(from: p, in: shown)
     }

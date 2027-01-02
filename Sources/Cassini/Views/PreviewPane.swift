@@ -110,6 +110,7 @@ private struct NothingShown: View {
             case .undecided: EmptyState(icon: "checkmark.circle", text: "Everything is decided")
             case .kept: EmptyState(icon: "photo.on.rectangle", text: "No kept photos")
             case .rejected: EmptyState(icon: "photo.on.rectangle", text: "No rejected photos")
+            default: EmptyState(icon: "photo.on.rectangle", text: "No photos to show")
             }
             if session.filter == .undecided, kept > 0 {
                 Button("Review \(kept) Kept") { session.setFilter(.kept) }

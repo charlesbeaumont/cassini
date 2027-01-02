@@ -42,6 +42,57 @@ struct FilterTests {
         #expect(now(s) == 6)
     }
 
+    @Test func choicesGoOnAndOff() async throws {
+        let (_, s) = try await ready()
+        s.toggleFilter(.kept)
+        #expect(s.filter == .kept && shown(s) == [2, 3, 5] && !s.filter.isOn(.all))
+        s.toggleFilter(.undecided)
+        #expect(shown(s) == [1, 2, 3, 4, 5] && now(s) == 2 && s.filter.isOn(.kept) && s.filter.isOn(.undecided))
+        s.toggleFilter(.rejected)
+        #expect(shown(s) == [1, 2, 3, 4, 5, 6] && !s.filter.isOn(.all))
+        s.toggleFilter(.all)
+        #expect(s.filter == .all && s.filter.isOn(.all) && !s.filter.isOn(.kept))
+        // All stays on when it's clicked again, and comes back when the last choice goes off.
+        s.toggleFilter(.all)
+        #expect(s.filter == .all)
+        s.toggleFilter(.rejected)
+        s.toggleFilter(.rejected)
+        #expect(s.filter == .all && now(s) == 6)
+    }
+
+    /// Kept photos next to the ones still to decide: decide as usual, and never end up on nothing while photos are shown.
+    @Test func decidingWithKeptPhotosInView() async throws {
+        let (_, s) = try await ready()
+        s.toggleFilter(.undecided)
+        s.toggleFilter(.kept)
+        #expect(now(s) == 1)
+        s.keep()
+        #expect(now(s) == 4 && shown(s) == [1, 2, 3, 4, 5])
+        // The last one to decide leaves the strip: on to the photo after it.
+        s.reject()
+        #expect(now(s) == 5 && shown(s) == [1, 2, 3, 5])
+        s.undo()
+        #expect(now(s) == 4 && status(4, s) == .pending)
+        // A kept photo goes back to To Decide and is still shown, so you stay on it.
+        s.select(id(2))
+        s.undoDecision()
+        #expect(now(s) == 2 && status(2, s) == .pending && shown(s) == [1, 2, 3, 4, 5])
+    }
+
+    @Test func reviewingKeptAndRejectedTogether() async throws {
+        let (_, s) = try await ready()
+        s.toggleFilter(.kept)
+        s.toggleFilter(.rejected)
+        #expect(shown(s) == [2, 3, 5, 6] && now(s) == 2)
+        s.reject()
+        #expect(now(s) == 3 && shown(s) == [2, 3, 5, 6])
+        s.undoDecision()
+        #expect(now(s) == 5 && shown(s) == [2, 5, 6])
+        for p in s.shownPhotos { s.store.update(p) { $0.status = .sent } }
+        s.toggleFilter(.undecided)
+        #expect(shown(s) == [1, 3, 4])
+    }
+
     @Test func reviewingKeptPhotosStaysWithThem() async throws {
         let (_, s) = try await ready()
         s.setFilter(.kept)

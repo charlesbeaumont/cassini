@@ -31,18 +31,18 @@ struct FilmstripView: View {
     }
 }
 
-/// Under the strip, quiet: all of the day's photos, or only the ones still to decide, kept or rejected. No glass here:
-/// that's for what floats over the photo, and for Keep and Reject.
+/// Under the strip, quiet: all of the day's photos, or any mix of the ones still to decide, kept and rejected. No glass
+/// here: that's for what floats over the photo, and for Keep and Reject.
 struct FilterBar: View {
     @Environment(DevelopSession.self) private var session
 
     var body: some View {
         if let day = session.day, case let t = session.tally(day), t.pending + t.kept + t.rejected > 0 {
             HStack(spacing: 2) {
-                item(.all, nil)
-                item(.undecided, t.pending)
-                item(.kept, t.kept)
-                item(.rejected, t.rejected)
+                let counts: [Int?] = [nil, t.pending, t.kept, t.rejected]
+                ForEach(Array(zip(PhotoFilter.choices, counts).enumerated()), id: \.offset) { _, c in
+                    item(c.0.filter, c.0.title, c.1)
+                }
                 Spacer(minLength: 0)
             }
             .buttonStyle(.accessoryBar)
@@ -52,10 +52,10 @@ struct FilterBar: View {
         }
     }
 
-    private func item(_ f: PhotoFilter, _ count: Int?) -> some View {
-        Toggle(isOn: Binding(get: { session.filter == f }, set: { _ in session.setFilter(f) })) {
+    private func item(_ f: PhotoFilter, _ title: String, _ count: Int?) -> some View {
+        Toggle(isOn: Binding(get: { session.filter.isOn(f) }, set: { _ in session.toggleFilter(f) })) {
             HStack(spacing: 4) {
-                Text(f.title)
+                Text(title)
                 if let count, count > 0 { Text("\(count)").monospacedDigit().opacity(0.6) }
             }
         }

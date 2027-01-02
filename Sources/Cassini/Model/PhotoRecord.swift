@@ -13,27 +13,35 @@ enum ReviewStatus: String, Codable, Sendable {
     case sent
 }
 
-/// Which of the day's photos are shown. Photos already in the Photos library are only under All: nothing is left to do there.
-enum PhotoFilter: CaseIterable, Sendable {
-    case all, undecided, kept, rejected
+/// Which of the day's photos are shown: any mix of to decide, kept and rejected, or all of them when none is picked. Photos
+/// already in the Photos library are only under All: nothing is left to do there.
+struct PhotoFilter: OptionSet, Sendable {
+    let rawValue: Int
+
+    static let all: PhotoFilter = []
+    static let undecided = PhotoFilter(rawValue: 1)
+    static let kept = PhotoFilter(rawValue: 2)
+    static let rejected = PhotoFilter(rawValue: 4)
+
+    /// The buttons under the strip and the items in the View menu, in order.
+    static let choices: [(filter: PhotoFilter, title: String)] = [
+        (.all, "All"), (.undecided, "To Decide"), (.kept, "Kept"), (.rejected, "Rejected"),
+    ]
 
     func shows(_ s: ReviewStatus) -> Bool {
-        switch self {
-        case .all: true
-        case .undecided: s == .pending
-        case .kept: s == .kept
-        case .rejected: s == .rejected
+        switch s {
+        case .pending: self == .all || contains(.undecided)
+        case .kept: self == .all || contains(.kept)
+        case .rejected: self == .all || contains(.rejected)
+        case .sent: self == .all
         }
     }
 
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .undecided: "To Decide"
-        case .kept: "Kept"
-        case .rejected: "Rejected"
-        }
-    }
+    /// Whether this choice is on. All is only on by itself.
+    func isOn(_ choice: PhotoFilter) -> Bool { choice == .all ? self == .all : contains(choice) }
+
+    /// After a click on a choice: All turns the others off, the others go on and off. With none left, it's All again.
+    func toggling(_ choice: PhotoFilter) -> PhotoFilter { choice == .all ? .all : symmetricDifference(choice) }
 }
 
 /// Everything that decides how the final JPEG looks: the recipe (nil = as shot) and your changes on top.

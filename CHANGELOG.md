@@ -6,6 +6,10 @@ that GitHub release's notes, so write each entry for someone reading the release
 
 ## [Unreleased]
 
+### Changed
+- **Show more than one kind of photo.** To Decide, Kept and Rejected under the photos now go on and off separately, so you can see
+  what you're keeping next to what's still to decide. All shows everything again.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

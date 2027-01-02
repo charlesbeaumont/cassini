@@ -55,7 +55,8 @@ responding, switch it off and on. Your decisions are saved.
 | `R` | Back to the recipe's own settings |
 | `C` / `V` | Copy a photo's recipe, changes and exposure / use them on another photo |
 | `↑` `↓` | Previous or next photo |
-| `⌘1`–`⌘4` | Show all, to decide, kept or rejected |
+| `⌘1` | Show all photos |
+| `⌘2` `⌘3` `⌘4` | Show or hide to decide, kept, rejected. They combine, like the buttons under the photos |
 
 ### Recipes
 

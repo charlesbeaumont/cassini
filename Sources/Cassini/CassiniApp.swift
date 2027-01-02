@@ -30,8 +30,8 @@ struct CassiniApp: App {
             }
             InspectorCommands()
             CommandGroup(after: .sidebar) {
-                ForEach(Array(PhotoFilter.allCases.enumerated()), id: \.element) { i, f in
-                    Toggle("Show \(f.title)", isOn: Binding(get: { session.filter == f }, set: { _ in session.setFilter(f) }))
+                ForEach(Array(PhotoFilter.choices.enumerated()), id: \.offset) { i, c in
+                    Toggle("Show \(c.title)", isOn: Binding(get: { session.filter.isOn(c.filter) }, set: { _ in session.toggleFilter(c.filter) }))
                         .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                 }
                 .disabled(session.recipeEditor.isShown || session.days.isEmpty)
